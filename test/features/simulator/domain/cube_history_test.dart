@@ -14,6 +14,32 @@ void main() {
   final upPrime = CubeMove(CubeFace.up, 3);
   final frontDouble = CubeMove(CubeFace.front, 2);
 
+  test('an initial position is validated and kept outside the undo stack', () {
+    final setup = engine.applySequence(CubeState.solved(), [upPrime, right]);
+    final history = CubeHistory.fromState(setup);
+    expect(history.state, same(setup));
+    expect(history.moves, isEmpty);
+    expect(history.undoMove, isNull);
+    expect(history.redoMove, isNull);
+    final practice = history.apply(frontDouble);
+    expect(practice.moves, [frontDouble]);
+    expect(practice.undo().undo().state, setup);
+    expect(practice.reset().state, CubeState.solved());
+  });
+
+  test('a physically impossible initial state is rejected', () {
+    final solved = CubeState.solved();
+    final rotated = engine.apply(solved, right);
+    final onlyCenters = CubeState([
+      for (final cubie in solved.cubies)
+        if (cubie.worldStickers.length == 1)
+          rotated.cubieById(cubie.id)
+        else
+          cubie,
+    ]);
+    expect(() => CubeHistory.fromState(onlyCenters), throwsArgumentError);
+  });
+
   test('empty history tolerates undo and redo', () {
     final history = CubeHistory().undo().redo();
     expect(history.state, CubeState.solved());

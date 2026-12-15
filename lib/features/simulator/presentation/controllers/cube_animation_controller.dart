@@ -67,6 +67,7 @@ class CubeAnimationController extends ChangeNotifier {
   _Turn? _turn;
   CubeFace? _gestureFace;
   double _gestureFraction = 0;
+  bool _paused = false;
   bool _disposed = false;
   bool _faulted = false;
   String? _error;
@@ -88,7 +89,8 @@ class CubeAnimationController extends ChangeNotifier {
       _turn?.source == CubeMoveSource.manual ||
       (_turn == null && !isScrambling && _pending.isNotEmpty);
   bool get isBusy => isAnimating || isGesturing || _pending.isNotEmpty;
-  bool get hasWork => isAnimating || _pending.isNotEmpty;
+  bool get paused => _paused;
+  bool get hasWork => !_paused && (isAnimating || _pending.isNotEmpty);
   bool get canUndo =>
       !_disposed && !_faulted && !isBusy && _history.undoMove != null;
   bool get canRedo =>
@@ -138,6 +140,12 @@ class CubeAnimationController extends ChangeNotifier {
 
   void enqueue(CubeMove move) => enqueueAll([move]);
 
+  void setPaused(bool value) {
+    if (_disposed || _paused == value || (value && !hasWork)) return;
+    _paused = value;
+    notifyListeners();
+  }
+
   void enqueueAll(Iterable<CubeMove> moves) {
     if (_disposed || _faulted || isGesturing) return;
     final sequence = List<CubeMove>.of(moves);
@@ -153,7 +161,7 @@ class CubeAnimationController extends ChangeNotifier {
       length: length,
       random: random,
     );
-    _reset();
+    _replaceHistory(_history.reset());
     if (!_faulted) {
       _scrambleNotation = scramble.notation;
       _scrambleRemaining = scramble.moves.length;
@@ -177,6 +185,7 @@ class CubeAnimationController extends ChangeNotifier {
   void clearPending() {
     if (_disposed) return;
     _pending.clear();
+    if (!isAnimating) _paused = false;
     final activeScrambles = _turn?.source == CubeMoveSource.scramble ? 1 : 0;
     if (_scrambleRemaining > activeScrambles) {
       _scrambleRemaining = activeScrambles;
@@ -186,6 +195,7 @@ class CubeAnimationController extends ChangeNotifier {
   }
 
   void _discardWork() {
+    _paused = false;
     _pending.clear();
     if (isScrambling) _scrambleNotation = '';
     _scrambleRemaining = 0;
@@ -202,17 +212,18 @@ class CubeAnimationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void reset() {
+  void reset() => loadHistory(_history.reset());
+
+  void loadHistory(CubeHistory history) {
     if (_disposed) return;
-    _reset();
+    _replaceHistory(history);
     notifyListeners();
   }
 
-  void _reset() {
+  void _replaceHistory(CubeHistory history) {
     _discardWork();
-    final solved = _history.reset();
-    if (_restore(solved.state)) {
-      _history = solved;
+    if (_restore(history.state)) {
+      _history = history;
       _scrambleNotation = '';
       _error = null;
     }

@@ -2,10 +2,21 @@ import '../models/cube_move.dart';
 import '../models/cube_state.dart';
 import 'cube_engine.dart';
 import 'cube_move_parser.dart';
+import 'cube_validator.dart';
 
 final class CubeHistory {
   CubeHistory({CubeEngine engine = const CubeEngine()})
     : this._(engine, CubeState.solved(), null, null);
+
+  CubeHistory.fromState(
+    CubeState state, {
+    CubeEngine engine = const CubeEngine(),
+  }) : this._(
+         engine,
+         const CubeValidator().requireValid(state).state,
+         null,
+         null,
+       );
 
   CubeHistory._(this._engine, this.state, this._past, this._future);
 

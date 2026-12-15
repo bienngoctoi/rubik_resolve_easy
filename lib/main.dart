@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app/app.dart';
 import 'app/di/injection.dart';
+import 'features/learning/presentation/cubit/course_cubit.dart';
 import 'features/settings/settings_cubit.dart';
 
 Future<void> main() async {
@@ -15,6 +16,9 @@ Future<void> main() async {
     debugPrint('Local preferences unavailable: $error');
   }
   configureDependencies(storage: storage);
-  await GetIt.instance<SettingsCubit>().load();
+  await Future.wait([
+    GetIt.instance<SettingsCubit>().load(),
+    GetIt.instance<CourseCubit>().load(),
+  ]);
   runApp(const RubikApp());
 }

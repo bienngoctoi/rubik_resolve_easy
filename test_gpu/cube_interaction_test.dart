@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rubik_resolve_easy/app/app.dart';
 import 'package:rubik_resolve_easy/app/di/injection.dart';
+import 'package:rubik_resolve_easy/features/learning/presentation/cubit/course_cubit.dart';
+import 'package:rubik_resolve_easy/features/learning/presentation/cubit/learning_cubit.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_face.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_engine.dart';
@@ -224,6 +226,93 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+
+  testWidgets('lesson demo and practice share a synchronized 3D cube', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.runAsync(_loadPreviewFonts);
+
+    await GetIt.instance.reset();
+    addTearDown(() => GetIt.instance.reset());
+    final renderer = (await tester.runAsync(Cube3DRenderer.create))!;
+    addTearDown(renderer.dispose);
+    GetIt.instance.registerFactory<SimulatorCubit>(
+      () => SimulatorCubit(() async => renderer),
+      instanceName: 'learning',
+    );
+    configureDependencies();
+    final course = GetIt.instance<CourseCubit>();
+    final captureKey = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(key: captureKey, child: const RubikApp()),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> tap(Finder control) async {
+      await tester.ensureVisible(control);
+      await tester.pumpAndSettle();
+      await tester.tap(control);
+    }
+
+    await tap(find.text('Learn'));
+    await tester.pumpAndSettle();
+    expect(find.text('Learn Rubik'), findsOneWidget);
+    await _capture(tester, captureKey, 'learning_home.png');
+    await tap(find.byKey(const ValueKey('lesson_white-cross')));
+    await tester.pumpAndSettle();
+    final viewport = tester.element(find.byType(CubeViewport));
+    final lesson = viewport.read<LearningCubit>();
+    final simulator = viewport.read<SimulatorCubit>();
+    final setup = lesson.state.step.setup;
+    final expected = const CubeEngine().apply(
+      setup,
+      CubeMove(CubeFace.front, 2),
+    );
+    expect(lesson.state.demo, isFalse);
+    expect(renderer.matches(setup), isTrue);
+    await _capture(tester, captureKey, 'learning_practice.png');
+
+    await tap(find.text('Demo'));
+    await tester.pumpAndSettle();
+    await tap(find.byTooltip('Play'));
+    for (var frame = 0; frame < 8; frame++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(lesson.state.playing, isTrue);
+    expect(lesson.state.cubeState, setup);
+    expect(renderer.matches(setup), isFalse);
+    await _capture(tester, captureKey, 'learning_demo.png');
+    await tester.pumpAndSettle();
+    expect(lesson.state.finished, isTrue);
+    expect(lesson.state.cubeState, expected);
+    expect(renderer.matches(expected), isTrue);
+    expect(course.state.fraction, 0);
+
+    await tap(find.text('Practice'));
+    await tester.pumpAndSettle();
+    expect(simulator.renderer, same(renderer));
+    expect(renderer.matches(setup), isTrue);
+    await tap(find.byKey(const ValueKey('practice_F2')));
+    await tester.pumpAndSettle();
+    expect(lesson.state.complete, isTrue);
+    expect(lesson.state.cubeState, expected);
+    expect(renderer.matches(expected), isTrue);
+    expect(course.state.stepIndex, 1);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Learn Rubik'), findsOneWidget);
+    expect(simulator.isClosed, isTrue);
+    expect(lesson.isClosed, isTrue);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Learn'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _loadPreviewFonts() async {

@@ -5,6 +5,7 @@ import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_face.da
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_state.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_engine.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_history.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/controllers/cube_animation_controller.dart';
 
 void main() {
@@ -21,6 +22,81 @@ void main() {
     controller = CubeAnimationController(target: target);
   });
   tearDown(() => controller.dispose());
+
+  test('pause preserves an in-flight turn, its elapsed time and queue', () {
+    controller.enqueueAll([r, u]);
+    controller.advance(0.1);
+    controller.setPaused(true);
+    expect(controller.paused, isTrue);
+    expect(controller.isBusy, isTrue);
+    expect(controller.hasWork, isFalse);
+    expect(controller.advance(20), isFalse);
+    expect(target.samples, hasLength(1));
+    expect(controller.history, isEmpty);
+    expect(controller.pendingCount, 1);
+
+    controller.setPaused(false);
+    expect(controller.hasWork, isTrue);
+    controller.advance(0.15);
+    expect(controller.history, [r]);
+    _drain(controller);
+    expect(controller.history, [r, u]);
+    expect(target.matches(controller.cubeState), isTrue);
+  });
+
+  test('cancellation unpauses the queue before the first frame', () {
+    controller.enqueue(r);
+    controller.setPaused(true);
+    expect(controller.advance(10), isFalse);
+    controller.clearPending();
+    expect(controller.paused, isFalse);
+    controller.enqueue(r);
+    controller.setPaused(true);
+    controller.cancelActive();
+    expect(controller.paused, isFalse);
+    expect(controller.isBusy, isFalse);
+    controller.enqueue(u);
+    _drain(controller);
+    expect(controller.history, [u]);
+  });
+
+  test(
+    'loading history replaces a paused scramble and restores undo and redo',
+    () {
+      final setup = engine.apply(CubeState.solved(), f2);
+      final practice = CubeHistory.fromState(setup).apply(r).apply(u).undo();
+      controller.scramble(length: 3, random: math.Random(14));
+      controller.advance(0.1);
+      controller.setPaused(true);
+      controller.loadHistory(practice);
+      expect(controller.paused, isFalse);
+      expect(controller.isBusy, isFalse);
+      expect(controller.isScrambling, isFalse);
+      expect(controller.scrambleNotation, isEmpty);
+      expect(controller.committedHistory, same(practice));
+      expect(target.matches(practice.state), isTrue);
+      expect(controller.canRedo, isTrue);
+      controller.undo();
+      _drain(controller);
+      expect(controller.cubeState, setup);
+      expect(controller.canUndo, isFalse);
+      expect(controller.redoCount, 2);
+    },
+  );
+
+  test('a failed load preserves committed history and permits retry', () {
+    final before = controller.committedHistory;
+    final practice = before.apply(r);
+    target.failNextMatch = true;
+    controller.loadHistory(practice);
+    expect(controller.isFaulted, isTrue);
+    expect(controller.committedHistory, same(before));
+    controller.loadHistory(practice);
+    expect(controller.isFaulted, isFalse);
+    expect(controller.error, isNull);
+    expect(controller.committedHistory, same(practice));
+    expect(target.matches(practice.state), isTrue);
+  });
 
   test('queued moves commit in order and never commit a partial turn', () {
     final solved = controller.cubeState;

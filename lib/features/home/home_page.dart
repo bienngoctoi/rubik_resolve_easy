@@ -4,6 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../app/routes.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/widgets/studio_widgets.dart';
+import '../learning/presentation/cubit/course_cubit.dart';
 import '../settings/settings_cubit.dart';
 import 'hero_cube.dart';
 import 'preview_page.dart';
@@ -48,7 +49,7 @@ class HomePage extends StatelessWidget {
                   builder: (context, bounds) {
                     final tiles = [
                       for (final feature in Preview.values)
-                        _PreviewCard(feature),
+                        _FeatureCard(feature),
                     ];
                     if (bounds.maxWidth <
                         310 * MediaQuery.textScalerOf(context).scale(1)) {
@@ -71,6 +72,9 @@ class HomePage extends StatelessWidget {
                     solves: state.totalSolves,
                     moves: state.totalMoves,
                     best: state.bestTime,
+                    learningProgress: context.select(
+                      (CourseCubit course) => course.state.fraction,
+                    ),
                   ),
                 ),
               ],
@@ -258,8 +262,8 @@ class _SimulatorCard extends StatelessWidget {
   );
 }
 
-class _PreviewCard extends StatelessWidget {
-  const _PreviewCard(this.feature);
+class _FeatureCard extends StatelessWidget {
+  const _FeatureCard(this.feature);
   final Preview feature;
 
   @override
@@ -288,7 +292,7 @@ class _PreviewCard extends StatelessWidget {
             Text(feature.description, style: context.type.bodySmall),
             const SizedBox(height: Studio.gap),
             Text(
-              'Coming soon',
+              feature == Preview.learn ? 'Beginner course' : 'Coming soon',
               style: context.type.labelMedium?.copyWith(
                 color: feature.color(context),
               ),

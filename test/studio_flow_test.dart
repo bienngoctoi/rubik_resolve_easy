@@ -85,16 +85,20 @@ void main() {
     return tester.element(viewport).read<SimulatorCubit>();
   }
 
-  testWidgets('previews, settings and back keep the simulator lazy', (
+  testWidgets('learning, preview, settings and back keep the simulator lazy', (
     tester,
   ) async {
     await home(tester);
-    for (final feature in ['Learn', 'Scan & Solve']) {
-      await tap(tester, find.text(feature));
-      expect(find.text('Coming soon'), findsOneWidget);
-      expect(viewport, findsNothing);
-      await back(tester);
-    }
+    await tap(tester, find.text('Learn'));
+    expect(find.text('Learn Rubik'), findsOneWidget);
+    expect(find.text('White Cross'), findsOneWidget);
+    expect(find.text('Coming soon'), findsNothing);
+    expect(viewport, findsNothing);
+    await back(tester);
+    await tap(tester, find.text('Scan & Solve'));
+    expect(find.text('Coming soon'), findsOneWidget);
+    expect(viewport, findsNothing);
+    await back(tester);
     await tap(tester, find.byTooltip('Settings'));
     expect(find.text('Version 4.2.0 (17)'), findsOneWidget);
     await tap(tester, keyed('theme_light'));
@@ -114,7 +118,7 @@ void main() {
     expect(preferences.state.themeMode, ThemeMode.dark);
     await back(tester);
     expect(created, 0);
-    await tap(tester, find.text('Learn'));
+    await tap(tester, find.text('Scan & Solve'));
     await tap(tester, find.text('Open Simulator'));
     expect(viewport, findsOneWidget);
     await back(tester);
@@ -190,7 +194,7 @@ void main() {
       expect(progress.best, now);
       expect(progress.solves, 1);
       expect(progress.moves, 3);
-      expect(progress.learningProgress, isNull);
+      expect(progress.learningProgress, 0);
     },
   );
 

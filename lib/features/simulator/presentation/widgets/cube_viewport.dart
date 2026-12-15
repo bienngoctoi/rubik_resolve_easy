@@ -6,6 +6,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/theme/app_theme.dart';
+import '../../domain/models/cube_move.dart';
 import '../controllers/orbit_camera_controller.dart';
 import '../controllers/cube_animation_controller.dart';
 import '../controllers/cube_touch_controller.dart';
@@ -14,10 +15,34 @@ import '../rendering/cube_renderer.dart';
 
 /// View commands contain only camera intent. Cubie transforms stay in Scene.
 class CubeViewportController extends ChangeNotifier {
+  CubeViewportController({
+    this.flipX = false,
+    this.flipY = false,
+    this.moveLabel,
+  }) {
+    if (flipY) {
+      _orientCamera();
+      camera.advance(2);
+    }
+  }
+
+  final bool flipX;
+  final bool flipY;
+  final String Function(CubeMove)? moveLabel;
   final camera = OrbitCameraController();
+
+  void _orientCamera() {
+    if (flipY) {
+      camera.orbit(
+        -2 * OrbitCameraController.defaultYaw,
+        -2 * OrbitCameraController.defaultPitch,
+      );
+    }
+  }
 
   void resetCamera() {
     camera.reset();
+    _orientCamera();
     notifyListeners();
   }
 
@@ -157,8 +182,10 @@ class _CubeViewportState extends State<CubeViewport>
     } else if (_touch?.orbiting ?? false) {
       final sensitivity =
           widget.sensitivity * math.pi * 1.3 / math.max(240, size.shortestSide);
-      widget.controller.orbitBy(
-        -details.focalPointDelta.dx * sensitivity,
+      final controller = widget.controller;
+      final yawSign = controller.flipX != controller.flipY ? 1.0 : -1.0;
+      controller.orbitBy(
+        yawSign * details.focalPointDelta.dx * sensitivity,
         details.focalPointDelta.dy * sensitivity,
       );
     }
@@ -172,6 +199,16 @@ class _CubeViewportState extends State<CubeViewport>
       _ticker.stop();
       context.read<SimulatorCubit>().reportRenderFailure(error, stackTrace);
     });
+  }
+
+  Widget _orient(Widget child) {
+    final controller = widget.controller;
+    if (!controller.flipX && !controller.flipY) return child;
+    return Transform.flip(
+      flipX: controller.flipX,
+      flipY: controller.flipY,
+      child: child,
+    );
   }
 
   @override
@@ -227,64 +264,71 @@ class _CubeViewportState extends State<CubeViewport>
                   'Drag an outer row or column to turn. Drag outside the cube to orbit. Pinch or scroll to zoom.',
               child: MouseRegion(
                 cursor: SystemMouseCursors.grab,
-                child: Listener(
-                  onPointerDown: (event) {
-                    if (!_active || size.isEmpty) return;
-                    _touch?.down(
-                      event.pointer,
-                      event.localPosition,
-                      size,
-                      renderer,
-                      widget.controller.camera,
-                    );
-                    _repaint.value++;
-                  },
-                  onPointerMove: (event) {
-                    _touch?.move(event.pointer, event.localPosition, size);
-                  },
-                  onPointerUp: (event) {
-                    _touch?.up(event.pointer);
-                    _repaint.value++;
-                  },
-                  onPointerCancel: (event) {
-                    _touch?.up(event.pointer, cancelled: true);
-                    _repaint.value++;
-                  },
-                  onPointerSignal: (event) {
-                    if (event is PointerScrollEvent) {
-                      GestureBinding.instance.pointerSignalResolver.register(
-                        event,
-                        (signal) {
-                          final scroll = signal as PointerScrollEvent;
-                          widget.controller.zoomBy(
-                            math.exp(-scroll.scrollDelta.dy * 0.0015),
-                          );
-                        },
+                child: _orient(
+                  Listener(
+                    onPointerDown: (event) {
+                      if (!_active || size.isEmpty) return;
+                      _touch?.down(
+                        event.pointer,
+                        event.localPosition,
+                        size,
+                        renderer,
+                        widget.controller.camera,
                       );
-                    }
-                  },
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onScaleStart: (details) {
-                      _lastScale = 1;
-                      _lastPointerCount = details.pointerCount;
+                      _repaint.value++;
                     },
-                    onScaleUpdate: (details) => _onScaleUpdate(details, size),
-                    onDoubleTap: widget.controller.resetCamera,
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        key: const ValueKey('cube_scene_paint'),
-                        painter: _CubePainter(
-                          renderer: renderer,
-                          camera: widget.controller.camera,
-                          pixelRatio: MediaQuery.devicePixelRatioOf(context),
-                          repaint: _repaint,
-                          outline: () => _touch?.outline,
-                          onError: _onPaintError,
-                          isSafeToRender: () =>
-                              !(_animation?.isFaulted ?? false),
+                    onPointerMove: (event) {
+                      _touch?.move(event.pointer, event.localPosition, size);
+                    },
+                    onPointerUp: (event) {
+                      _touch?.up(event.pointer);
+                      _repaint.value++;
+                    },
+                    onPointerCancel: (event) {
+                      _touch?.up(event.pointer, cancelled: true);
+                      _repaint.value++;
+                    },
+                    onPointerSignal: (event) {
+                      if (event is PointerScrollEvent) {
+                        GestureBinding.instance.pointerSignalResolver.register(
+                          event,
+                          (signal) {
+                            final scroll = signal as PointerScrollEvent;
+                            widget.controller.zoomBy(
+                              math.exp(-scroll.scrollDelta.dy * 0.0015),
+                            );
+                          },
+                        );
+                      }
+                    },
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onScaleStart: (details) {
+                        _lastScale = 1;
+                        _lastPointerCount = details.pointerCount;
+                      },
+                      onScaleUpdate: (details) => _onScaleUpdate(details, size),
+                      onDoubleTap: widget.controller.resetCamera,
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          key: const ValueKey('cube_scene_paint'),
+                          painter: _CubePainter(
+                            renderer: renderer,
+                            camera: widget.controller.camera,
+                            pixelRatio: MediaQuery.devicePixelRatioOf(context),
+                            repaint: _repaint,
+                            outline: () => _touch?.outline,
+                            onError: _onPaintError,
+                            isSafeToRender: () =>
+                                !(_animation?.isFaulted ?? false),
+                          ),
+                          child: _orient(
+                            _TurnFeedback(
+                              animation: _animation!,
+                              moveLabel: widget.controller.moveLabel,
+                            ),
+                          ),
                         ),
-                        child: _TurnFeedback(animation: _animation!),
                       ),
                     ),
                   ),
@@ -310,9 +354,10 @@ class _CubeViewportState extends State<CubeViewport>
 }
 
 class _TurnFeedback extends StatelessWidget {
-  const _TurnFeedback({required this.animation});
+  const _TurnFeedback({required this.animation, this.moveLabel});
 
   final CubeAnimationController animation;
+  final String Function(CubeMove)? moveLabel;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -330,7 +375,7 @@ class _TurnFeedback extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
-            move.notation,
+            moveLabel?.call(move) ?? move.notation,
             style: const TextStyle(
               color: Studio.ink,
               fontWeight: FontWeight.w700,
