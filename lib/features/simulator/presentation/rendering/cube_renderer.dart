@@ -10,6 +10,8 @@ import '../controllers/cube_animation_controller.dart';
 import '../controllers/orbit_camera_controller.dart';
 
 abstract class CubeRenderer implements CubeAnimationTarget {
+  double get stickerSurface;
+
   final _camera = scene.PerspectiveCamera(
     target: vm.Vector3.zero(),
     fovRadiansY: 38 * math.pi / 180,

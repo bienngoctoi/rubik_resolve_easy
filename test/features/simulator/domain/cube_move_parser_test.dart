@@ -7,9 +7,65 @@ import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_state.d
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_engine.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_move_parser.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_scrambler.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_validator.dart';
 
 void main() {
   const parser = CubeMoveParser();
+
+  test(
+    'formatter normalizes spacing and errors locate the first bad token',
+    () {
+      expect(
+        parser.format(parser.parse("  F   R U R' U' F'  ")),
+        "F R U R' U' F'",
+      );
+      expect(parser.format(parser.parse('')), isEmpty);
+      for (final token in ['(R', 'Uw', 'R2R', ')3']) {
+        final source = ' R  U2  $token F';
+        expect(
+          () => parser.parse(source),
+          throwsA(
+            isA<FormatException>()
+                .having((error) => error.offset, 'offset', 8)
+                .having((error) => error.source, 'source', source)
+                .having((error) => error.message, 'message', contains(token)),
+          ),
+        );
+      }
+    },
+  );
+
+  test(
+    'seeded scrambles replay from solved and exclude reducible axis runs',
+    () {
+      const scrambler = CubeScrambler();
+      final solved = CubeState.solved();
+      for (final length in [0, 1, 2, 20, 75, 1000]) {
+        final scramble = scrambler.scramble(length: length, random: Random(97));
+        expect(scramble.moves, hasLength(length));
+        expect(
+          scramble.moves,
+          scrambler.generate(length: length, random: Random(97)),
+        );
+        expect(parser.parse(scramble.notation), scramble.moves);
+        expect(
+          const CubeEngine().applySequence(solved, scramble.moves),
+          scramble.state,
+        );
+        expect(const CubeValidator().validate(scramble.state).errors, isEmpty);
+        expect(() => scramble.moves.clear(), throwsUnsupportedError);
+        for (var index = 2; index < length; index++) {
+          final recent = scramble.moves.sublist(index - 2, index + 1);
+          expect(
+            recent.map((move) => move.axis).toSet().length,
+            greaterThan(1),
+          );
+        }
+      }
+      expect(solved, CubeState.solved());
+      expect(() => scrambler.scramble(length: -1), throwsRangeError);
+    },
+  );
 
   test('parses all 18 standard moves and round trips exact notation', () {
     const notation = "U U' U2 D D' D2 L L' L2 R R' R2 F F' F2 B B' B2";

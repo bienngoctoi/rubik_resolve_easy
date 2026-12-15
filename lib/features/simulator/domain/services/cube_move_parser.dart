@@ -6,24 +6,30 @@ import '../models/cube_move.dart';
 final class CubeMoveParser {
   const CubeMoveParser();
 
+  static final _tokens = RegExp(r'\S+');
+  static final _moves = {
+    for (final face in CubeFace.values)
+      for (var turns = 1; turns <= 3; turns++)
+        CubeMove(face, turns).notation: CubeMove(face, turns),
+  };
+
   List<CubeMove> parse(String notation) {
-    if (notation.trim().isEmpty) return const [];
-    return List.unmodifiable(
-      notation.trim().split(RegExp(r'\s+')).map((token) {
-        if (!RegExp(r"^[UDLRFB](2|')?$").hasMatch(token)) {
-          throw FormatException('Invalid cube move: $token', notation);
-        }
-        final face = switch (token[0]) {
-          'U' => CubeFace.up,
-          'D' => CubeFace.down,
-          'L' => CubeFace.left,
-          'R' => CubeFace.right,
-          'F' => CubeFace.front,
-          _ => CubeFace.back,
-        };
-        final turns = token.length == 1 ? 1 : (token[1] == '2' ? 2 : 3);
-        return CubeMove(face, turns);
-      }),
-    );
+    final moves = <CubeMove>[];
+    for (final match in _tokens.allMatches(notation)) {
+      final token = match[0]!;
+      final move = _moves[token];
+      if (move == null) {
+        throw FormatException(
+          "Invalid move '$token'. Expected U, D, L, R, F or B with optional ' or 2.",
+          notation,
+          match.start,
+        );
+      }
+      moves.add(move);
+    }
+    return List.unmodifiable(moves);
   }
+
+  String format(Iterable<CubeMove> moves) =>
+      moves.map((move) => move.notation).join(' ');
 }

@@ -12,9 +12,14 @@ import '../controllers/orbit_camera_controller.dart';
 import 'cube_renderer.dart';
 
 final class CanvasCubeRenderer extends CubeRenderer {
+  static const _faceOffset = 0.48;
+
+  @override
+  double get stickerSurface => 1 + _faceOffset;
+
   static final _faces = {
     for (final face in CubeFace.values)
-      face: CubeRenderer.faceTransform(face, 0.48),
+      face: CubeRenderer.faceTransform(face, _faceOffset),
   };
   static final _body = _roundedSquare(0.96, 0.05);
   static final _sticker = _roundedSquare(0.83, 0.075);
@@ -109,7 +114,7 @@ final class CanvasCubeRenderer extends CubeRenderer {
       final toEye = eye - piece.pose.getTranslation();
       for (final face in _faces.entries) {
         final normal = piece.pose.rotated3(face.value.forward);
-        if (normal.dot(toEye) <= 0.48) continue;
+        if (normal.dot(toEye) <= _faceOffset) continue;
         final transform = view * piece.pose * face.value;
         final sticker = piece.cubie.worldStickers[face.key];
         final light = normal.dot(_light).clamp(0.0, 1.0);

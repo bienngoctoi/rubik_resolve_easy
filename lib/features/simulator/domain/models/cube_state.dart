@@ -1,3 +1,4 @@
+import 'cube_face.dart';
 import 'cube_layout.dart';
 import 'cube_orientation.dart';
 import 'cubie_state.dart';
@@ -40,13 +41,10 @@ final class CubeState {
   /// Standard color-solved state. A center's rotation about its own axis is
   /// invisible on an ordinary cube, although exact pose equality retains it.
   bool get isSolved => cubies.every(
-    (cubie) => cubie.worldStickers.entries.every(
-      (sticker) =>
-          sticker.value == sticker.key.solvedColor &&
-          cubie.position.x * sticker.key.normalX +
-                  cubie.position.y * sticker.key.normalY +
-                  cubie.position.z * sticker.key.normalZ ==
-              1,
+    (cubie) => CubeFace.values.every(
+      (face) =>
+          !face.contains(cubie.position) ||
+          cubie.worldStickers[face] == face.solvedColor,
     ),
   );
 

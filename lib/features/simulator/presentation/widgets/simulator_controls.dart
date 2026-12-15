@@ -68,25 +68,23 @@ class _SimulatorControlsState extends State<SimulatorControls> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Expanded(
-                    child: _ModeButton(
-                      label: 'Orbit',
-                      selected: !controller.turnMode,
-                      onPressed: controller.isBusy
-                          ? null
-                          : () => controller.setTurnMode(false),
+                  for (final mode in CubeInteractionMode.values) ...[
+                    if (mode != CubeInteractionMode.auto)
+                      const SizedBox(width: 4),
+                    Expanded(
+                      child: _ModeButton(
+                        label: switch (mode) {
+                          CubeInteractionMode.auto => 'Auto',
+                          CubeInteractionMode.orbit => 'Orbit',
+                          CubeInteractionMode.turn => 'Turn',
+                        },
+                        selected: controller.mode == mode,
+                        onPressed: controller.isBusy
+                            ? null
+                            : () => controller.setMode(mode),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _ModeButton(
-                      label: 'Turn',
-                      selected: controller.turnMode,
-                      onPressed: controller.isBusy
-                          ? null
-                          : () => controller.setTurnMode(true),
-                    ),
-                  ),
+                  ],
                 ],
               ),
               const SizedBox(height: 8),
@@ -96,8 +94,8 @@ class _SimulatorControlsState extends State<SimulatorControls> {
                 children: [
                   for (final face in _faces)
                     ChoiceChip(
-                      key: ValueKey('select_face_${_notation(face)}'),
-                      label: Text(_notation(face)),
+                      key: ValueKey('select_face_${face.letter}'),
+                      label: Text(face.letter),
                       showCheckmark: false,
                       selected: controller.selectedFace == face,
                       onSelected: controller.isBusy
@@ -126,9 +124,14 @@ class _SimulatorControlsState extends State<SimulatorControls> {
               ),
               const SizedBox(height: 4),
               Text(
-                controller.turnMode
-                    ? 'Drag right for clockwise, left for inverse. Release to turn.'
-                    : 'Drag the cube to orbit. Select Turn to rotate a layer.',
+                switch (controller.mode) {
+                  CubeInteractionMode.auto =>
+                    'Drag a layer to turn it. Drag outside to orbit.',
+                  CubeInteractionMode.orbit =>
+                    'Drag anywhere to orbit. Pinch to zoom.',
+                  CubeInteractionMode.turn =>
+                    'Drag right for clockwise, left for inverse. Release to turn.',
+                },
                 style: const TextStyle(
                   color: StudioColors.muted,
                   fontSize: 11,
@@ -223,9 +226,7 @@ class _SimulatorControlsState extends State<SimulatorControls> {
                 const SizedBox(height: 8),
                 _SequenceText(
                   label: 'History',
-                  notation: controller.history
-                      .map((move) => move.notation)
-                      .join(' '),
+                  notation: controller.historyNotation,
                 ),
               ],
             ],
@@ -234,8 +235,6 @@ class _SimulatorControlsState extends State<SimulatorControls> {
       ),
     );
   }
-
-  static String _notation(CubeFace face) => CubeMove(face).notation;
 }
 
 class _ModeButton extends StatelessWidget {
@@ -261,7 +260,7 @@ class _ModeButton extends StatelessWidget {
       foregroundColor: selected ? StudioColors.accent : StudioColors.muted,
       padding: const EdgeInsets.symmetric(horizontal: 6),
     ),
-    child: Text(label),
+    child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
   );
 }
 

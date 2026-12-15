@@ -141,7 +141,7 @@ class _SimulatorPageState extends State<SimulatorPage> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'Drag to explore all six sides.\nFind a view that feels right.',
+                        'Drag a row or column to turn it.\nDrag outside the cube to orbit.',
                         style: Theme.of(context).textTheme.bodyMedium,
                       ),
                       const SizedBox(height: 32),
@@ -321,7 +321,10 @@ class _ViewControls extends StatelessWidget {
             spacing: 20,
             runSpacing: 8,
             children: [
-              _GestureHint(icon: Icons.swipe_rounded, label: 'Drag to orbit'),
+              _GestureHint(
+                icon: Icons.swipe_rounded,
+                label: 'Drag to turn or orbit',
+              ),
               _GestureHint(icon: Icons.pinch_rounded, label: 'Pinch to zoom'),
             ],
           ),
@@ -358,7 +361,10 @@ class _ViewControls extends StatelessWidget {
             ],
           ),
           SizedBox(height: compact ? 12 : 22),
-          const _GestureHint(icon: Icons.swipe_rounded, label: 'Drag to orbit'),
+          const _GestureHint(
+            icon: Icons.swipe_rounded,
+            label: 'Drag to turn or orbit',
+          ),
           const SizedBox(height: 10),
           const _GestureHint(
             icon: Icons.pinch_rounded,

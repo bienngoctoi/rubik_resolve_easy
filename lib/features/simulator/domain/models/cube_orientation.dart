@@ -29,27 +29,33 @@ final class CubeOrientation {
     values[6] * vector.x + values[7] * vector.y + values[8] * vector.z,
   );
 
-  /// World-space turns pre-multiply the existing local-to-world basis.
-  CubeOrientation rotated(CubeMove move) {
+  factory CubeOrientation.forMove(CubeMove move) {
     final steps = move.signedQuarterTurns;
     final sign = steps.sign;
-    final rotation = switch (move.axis) {
-      0 => [1, 0, 0, 0, 0, -sign, 0, sign, 0],
-      1 => [0, 0, sign, 0, 1, 0, -sign, 0, 0],
-      _ => [0, -sign, 0, sign, 0, 0, 0, 0, 1],
-    };
-    var result = values;
-    for (var turn = 0; turn < steps.abs(); turn++) {
-      result = List<int>.generate(9, (index) {
-        final row = index ~/ 3;
-        final column = index % 3;
-        var value = 0;
-        for (var k = 0; k < 3; k++) {
-          value += rotation[row * 3 + k] * result[k * 3 + column];
-        }
-        return value;
-      });
-    }
+    final quarter = CubeOrientation._(
+      List.unmodifiable(switch (move.axis) {
+        0 => [1, 0, 0, 0, 0, -sign, 0, sign, 0],
+        1 => [0, 0, sign, 0, 1, 0, -sign, 0, 0],
+        _ => [0, -sign, 0, sign, 0, 0, 0, 0, 1],
+      }),
+    );
+    return steps.abs() == 2 ? quarter.multiply(quarter) : quarter;
+  }
+
+  CubeOrientation rotated(CubeMove move) =>
+      CubeOrientation.forMove(move).multiply(this);
+
+  CubeOrientation multiply(CubeOrientation other) {
+    final result = List<int>.generate(9, (index) {
+      final row = index ~/ 3;
+      final column = index % 3;
+      var value = 0;
+      for (var component = 0; component < 3; component++) {
+        value +=
+            values[row * 3 + component] * other.values[component * 3 + column];
+      }
+      return value;
+    });
     return CubeOrientation._(List.unmodifiable(result));
   }
 

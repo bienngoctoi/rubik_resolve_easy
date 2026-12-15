@@ -18,6 +18,12 @@ import 'rounded_mesh_data.dart';
 class Cube3DRenderer extends CubeRenderer {
   Cube3DRenderer._(this.world, this.cubeRoot, this.cubieNodes);
 
+  static const _stickerOffset = 0.492;
+  static const _stickerDepth = 0.028;
+
+  @override
+  double get stickerSurface => 1 + _stickerOffset + _stickerDepth / 2;
+
   final scene.Scene world;
   final scene.Node cubeRoot;
 
@@ -46,7 +52,7 @@ class Cube3DRenderer extends CubeRenderer {
     final root = scene.Node(name: 'rubik-cube');
     world.add(root);
     final bodyData = roundedBoxData(size: 0.95, radius: 0.065);
-    final stickerData = roundedStickerData();
+    final stickerData = roundedStickerData(depth: _stickerDepth);
     final bodyGeometry = _geometry(bodyData);
     final stickerGeometry = _geometry(stickerData);
     final bodyMaterial = scene.PhysicallyBasedMaterial()
@@ -80,7 +86,10 @@ class Cube3DRenderer extends CubeRenderer {
         node.add(
           scene.Node(
             name: '${cubie.id}-${sticker.key.name}',
-            localTransform: CubeRenderer.faceTransform(sticker.key, 0.492),
+            localTransform: CubeRenderer.faceTransform(
+              sticker.key,
+              _stickerOffset,
+            ),
             mesh: stickerMeshes[sticker.value],
           ),
         );

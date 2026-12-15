@@ -133,6 +133,34 @@ void main() {
     expect(target.matches(afterBoth), isTrue);
   });
 
+  test(
+    'failed redo keeps its branch and a successful retry clears the error',
+    () {
+      controller.enqueueAll([r, u]);
+      _drain(controller);
+      final expected = controller.cubeState;
+      controller.undo();
+      _drain(controller);
+      final before = controller.cubeState;
+
+      target.failNextMatch = true;
+      controller.redo();
+      _drain(controller);
+      expect(controller.error, isNotNull);
+      expect(controller.cubeState, same(before));
+      expect(controller.history, [r]);
+      expect(controller.redoCount, 1);
+      expect(target.matches(before), isTrue);
+
+      controller.redo();
+      _drain(controller);
+      expect(controller.error, isNull);
+      expect(controller.cubeState, expected);
+      expect(controller.history, [r, u]);
+      expect(controller.redoCount, 0);
+    },
+  );
+
   test('a new move after undo clears the redo branch on commit', () {
     controller.enqueueAll([r, u]);
     _drain(controller);

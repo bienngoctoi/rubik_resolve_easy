@@ -9,6 +9,7 @@ import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.da
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_state.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_engine.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_scrambler.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_state_codec.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/controllers/cube_animation_controller.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/controllers/orbit_camera_controller.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/rendering/cube_3d_renderer.dart';
@@ -167,6 +168,24 @@ void main() {
       }
     },
   );
+
+  test('Scene restores exact transforms and pixels from a snapshot', () async {
+    const codec = CubeStateCodec();
+    final renderer = await Cube3DRenderer.create();
+    addTearDown(renderer.dispose);
+    final camera = OrbitCameraController();
+    final scramble = const CubeScrambler().scramble(random: math.Random(31));
+    renderer.synchronize(scramble.state);
+    final before = await _render(renderer, camera, 'snapshot_before');
+    final snapshot = codec.encode(scramble.state);
+    renderer.synchronize(CubeState.solved());
+    expect(renderer.matches(scramble.state), isFalse);
+    renderer.synchronize(codec.decode(snapshot));
+    expect(renderer.matches(scramble.state), isTrue);
+    expect(_allTransformsAreIntegral(renderer), isTrue);
+    final after = await _render(renderer, camera, 'snapshot_restored');
+    expect(_different(before, after), lessThan(100));
+  });
 
   test(
     'one thousand turns and their inverses snap exactly without visual drift',

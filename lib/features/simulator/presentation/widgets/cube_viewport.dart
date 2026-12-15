@@ -5,8 +5,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../../../app/theme/app_theme.dart';
 import '../controllers/orbit_camera_controller.dart';
 import '../controllers/cube_animation_controller.dart';
+import '../controllers/cube_touch_controller.dart';
 import '../cubit/simulator_cubit.dart';
 import '../rendering/cube_renderer.dart';
 
@@ -54,25 +56,31 @@ class _CubeViewportState extends State<CubeViewport>
   bool _paintFailureScheduled = false;
   CubeRenderer? _currentRenderer;
   CubeAnimationController? _animation;
-  double _turnDrag = 0;
-  bool _turnGesture = false;
+  CubeTouchController? _touch;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _ticker = createTicker(_tick);
-    widget.controller.addListener(_wake);
+    widget.controller.addListener(_onViewCommand);
   }
 
   @override
   void didUpdateWidget(covariant CubeViewport oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.controller != widget.controller) {
-      oldWidget.controller.removeListener(_wake);
-      widget.controller.addListener(_wake);
+      oldWidget.controller.removeListener(_onViewCommand);
+      widget.controller.addListener(_onViewCommand);
+      _touch?.cancel(clearPointers: true);
       _wake();
     }
+  }
+
+  @override
+  void didChangeMetrics() {
+    _touch?.cancel(clearPointers: true);
+    _repaint.value++;
   }
 
   @override
@@ -82,12 +90,17 @@ class _CubeViewportState extends State<CubeViewport>
       _warmupSeconds = 0.4;
       _wake();
     } else {
-      if (_turnGesture) {
-        _animation?.finishGesture(cancel: true);
-        _turnGesture = false;
-      }
+      _touch?.cancel(clearPointers: true);
       _ticker.stop();
     }
+  }
+
+  void _onViewCommand() {
+    if (_touch?.trackingTurn ?? false) {
+      _touch?.cancel();
+      _repaint.value++;
+    }
+    _wake();
   }
 
   void _wake() {
@@ -97,6 +110,9 @@ class _CubeViewportState extends State<CubeViewport>
   }
 
   void _onAnimationChanged() {
+    if ((_touch?.trackingTurn ?? false) && !_animation!.isGesturing) {
+      _touch!.cancel();
+    }
     if (_animation?.isFaulted ?? false) {
       _onPaintError(StateError(_animation!.error!), StackTrace.current);
     }
@@ -122,17 +138,7 @@ class _CubeViewportState extends State<CubeViewport>
   }
 
   void _onScaleUpdate(ScaleUpdateDetails details, Size size) {
-    if (_animation?.turnMode ?? false) {
-      if (!_turnGesture) return;
-      if (details.pointerCount != 1) {
-        _animation!.finishGesture(cancel: true);
-        _turnGesture = false;
-        return;
-      }
-      _turnDrag += details.focalPointDelta.dx;
-      _animation!.previewGesture(_turnDrag / math.max(90, size.width * 0.35));
-      return;
-    }
+    if (!_active) return;
     // Reset scale baseline when fingers are added/removed, avoiding a jump
     // between a one-finger orbit and two-finger pinch.
     if (_lastPointerCount != details.pointerCount) {
@@ -143,7 +149,7 @@ class _CubeViewportState extends State<CubeViewport>
     if (details.pointerCount >= 2) {
       widget.controller.zoomBy(details.scale / _lastScale);
       _lastScale = details.scale;
-    } else {
+    } else if (_touch?.orbiting ?? false) {
       final sensitivity = math.pi * 1.3 / math.max(240, size.shortestSide);
       widget.controller.orbitBy(
         -details.focalPointDelta.dx * sensitivity,
@@ -170,7 +176,7 @@ class _CubeViewportState extends State<CubeViewport>
           _animation?.removeListener(_onAnimationChanged);
           _animation = state.animation;
           _animation?.addListener(_onAnimationChanged);
-          _turnGesture = false;
+          _touch = _animation == null ? null : CubeTouchController(_animation!);
         }
         final renderer = state.renderer;
         if (renderer != _currentRenderer) {
@@ -209,17 +215,32 @@ class _CubeViewportState extends State<CubeViewport>
             final size = constraints.biggest;
             return Semantics(
               label: 'Interactive 3D Rubik cube',
-              hint: (_animation?.turnMode ?? false)
-                  ? 'Drag right to turn the selected face clockwise, left for inverse.'
-                  : 'Drag to orbit. Pinch or scroll to zoom.',
+              hint:
+                  'Drag an outer row or column to turn. Drag outside the cube to orbit. Pinch or scroll to zoom.',
               child: MouseRegion(
                 cursor: SystemMouseCursors.grab,
                 child: Listener(
-                  onPointerCancel: (_) {
-                    if (_turnGesture) {
-                      _animation?.finishGesture(cancel: true);
-                      _turnGesture = false;
-                    }
+                  onPointerDown: (event) {
+                    if (!_active || size.isEmpty) return;
+                    _touch?.down(
+                      event.pointer,
+                      event.localPosition,
+                      size,
+                      renderer,
+                      widget.controller.camera,
+                    );
+                    _repaint.value++;
+                  },
+                  onPointerMove: (event) {
+                    _touch?.move(event.pointer, event.localPosition, size);
+                  },
+                  onPointerUp: (event) {
+                    _touch?.up(event.pointer);
+                    _repaint.value++;
+                  },
+                  onPointerCancel: (event) {
+                    _touch?.up(event.pointer, cancelled: true);
+                    _repaint.value++;
                   },
                   onPointerSignal: (event) {
                     if (event is PointerScrollEvent) {
@@ -237,21 +258,10 @@ class _CubeViewportState extends State<CubeViewport>
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onScaleStart: (details) {
-                      if (_animation?.turnMode ?? false) {
-                        _turnDrag = 0;
-                        _turnGesture =
-                            details.pointerCount == 1 &&
-                            _animation!.beginGesture();
-                        return;
-                      }
                       _lastScale = 1;
                       _lastPointerCount = details.pointerCount;
                     },
                     onScaleUpdate: (details) => _onScaleUpdate(details, size),
-                    onScaleEnd: (_) {
-                      if (_turnGesture) _animation?.finishGesture();
-                      _turnGesture = false;
-                    },
                     onDoubleTap: widget.controller.resetCamera,
                     child: RepaintBoundary(
                       child: CustomPaint(
@@ -261,11 +271,12 @@ class _CubeViewportState extends State<CubeViewport>
                           camera: widget.controller.camera,
                           pixelRatio: MediaQuery.devicePixelRatioOf(context),
                           repaint: _repaint,
+                          outline: () => _touch?.outline,
                           onError: _onPaintError,
                           isSafeToRender: () =>
                               !(_animation?.isFaulted ?? false),
                         ),
-                        child: const SizedBox.expand(),
+                        child: _TurnFeedback(animation: _animation!),
                       ),
                     ),
                   ),
@@ -281,12 +292,46 @@ class _CubeViewportState extends State<CubeViewport>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    widget.controller.removeListener(_wake);
+    widget.controller.removeListener(_onViewCommand);
     _animation?.removeListener(_onAnimationChanged);
+    _touch?.cancel(clearPointers: true);
     _ticker.dispose();
     _repaint.dispose();
     super.dispose();
   }
+}
+
+class _TurnFeedback extends StatelessWidget {
+  const _TurnFeedback({required this.animation});
+
+  final CubeAnimationController animation;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: animation,
+    builder: (context, _) {
+      final move = animation.gestureMove;
+      if (move == null) return const SizedBox.expand();
+      return Align(
+        alignment: Alignment.topCenter,
+        child: Container(
+          key: const ValueKey('turn_feedback'),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: StudioColors.accent,
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            move.notation,
+            style: const TextStyle(
+              color: StudioColors.background,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+      );
+    },
+  );
 }
 
 class _CubePainter extends CustomPainter {
@@ -295,6 +340,7 @@ class _CubePainter extends CustomPainter {
     required this.camera,
     required this.pixelRatio,
     required Listenable repaint,
+    required this.outline,
     required this.onError,
     required this.isSafeToRender,
   }) : super(repaint: repaint);
@@ -304,12 +350,31 @@ class _CubePainter extends CustomPainter {
   final double pixelRatio;
   final void Function(Object, StackTrace) onError;
   final bool Function() isSafeToRender;
+  final Path? Function() outline;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (!isSafeToRender()) return;
     try {
       renderer.render(canvas, size, camera, pixelRatio: pixelRatio);
+      final selection = outline();
+      if (selection != null) {
+        final border = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeJoin = StrokeJoin.round;
+        canvas.drawPath(
+          selection,
+          border
+            ..strokeWidth = 5
+            ..color = const Color(0xAC0B111B),
+        );
+        canvas.drawPath(
+          selection,
+          border
+            ..strokeWidth = 2.5
+            ..color = StudioColors.accent,
+        );
+      }
     } catch (error, stackTrace) {
       onError(error, stackTrace);
     }

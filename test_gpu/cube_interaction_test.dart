@@ -7,13 +7,18 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rubik_resolve_easy/app/app.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_face.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_engine.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/controllers/orbit_camera_controller.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/cubit/simulator_cubit.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/rendering/cube_3d_renderer.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/widgets/cube_viewport.dart';
+import 'package:vector_math/vector_math.dart' as vm;
 
 // Requires --enable-impeller --enable-flutter-gpu. This exercises the real
 // renderer and never substitutes a screenshot or a fake scene for the cube.
@@ -53,6 +58,47 @@ void main() {
 
       await _capture(tester, captureKey, 'studio_portrait.png');
 
+      final animation = tester
+          .element(find.byType(CubeViewport))
+          .read<SimulatorCubit>()
+          .state
+          .animation!;
+      final solved = animation.cubeState;
+      final bounds = tester.getRect(find.byType(CubeViewport));
+      final view = renderer
+          .cameraFor(bounds.size, camera)
+          .getViewTransform(bounds.size);
+      Offset project(vm.Vector3 point) {
+        final clip = view.perspectiveTransform(point);
+        return bounds.center +
+            Offset(clip.x * bounds.width, -clip.y * bounds.height) / 2;
+      }
+
+      final start = project(vm.Vector3(0, 1, renderer.stickerSurface));
+      final direction =
+          project(vm.Vector3(-1, 1, renderer.stickerSurface)) - start;
+      final finger = await tester.startGesture(start);
+      await tester.pump();
+      await _capture(tester, captureKey, 'sticker_selected.png');
+      await finger.moveBy(direction * (72 / direction.distance));
+      await tester.pump();
+      expect(animation.isGesturing, isTrue);
+      expect(animation.cubeState, same(solved));
+      expect(renderer.matches(solved), isFalse);
+      expect(find.byKey(const ValueKey('turn_feedback')), findsOneWidget);
+      await _capture(tester, captureKey, 'direct_turn.png');
+      await finger.up();
+      await tester.pumpAndSettle();
+      final move = CubeMove(CubeFace.up);
+      expect(animation.history, [move]);
+      expect(animation.cubeState, const CubeEngine().apply(solved, move));
+      expect(renderer.matches(animation.cubeState), isTrue);
+      _expectDefaultPose(camera);
+      animation.undo();
+      await tester.pumpAndSettle();
+      expect(renderer.matches(solved), isTrue);
+      await tester.tap(find.byKey(const ValueKey('mode_orbit')));
+      await tester.pumpAndSettle();
       final beforeDrag = camera.yaw;
       await tester.dragFrom(
         tester.getCenter(find.byType(CubeViewport)),
@@ -60,6 +106,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect((camera.yaw - beforeDrag).abs(), greaterThan(0.1));
+      expect(animation.history, isEmpty);
+      await tester.tap(find.byKey(const ValueKey('mode_auto')));
+      await tester.pumpAndSettle();
 
       final beforeZoom = camera.targetDistance;
       await tester.tap(find.byTooltip('Zoom in'));

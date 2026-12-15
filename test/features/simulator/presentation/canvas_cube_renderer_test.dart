@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_face.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_scrambler.dart';
+import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_state_codec.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/controllers/cube_animation_controller.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/controllers/orbit_camera_controller.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/rendering/canvas_cube_renderer.dart';
@@ -28,6 +30,25 @@ void main() {
         blue > 80 && blue > red * 1.4 && blue > green * 1.2;
     expect(_count(front, isGreen), greaterThan(_count(back, isGreen) + 500));
     expect(_count(back, isBlue), greaterThan(_count(front, isBlue) + 500));
+  });
+
+  test('Canvas restores a scrambled snapshot with identical pixels', () async {
+    const codec = CubeStateCodec();
+    final renderer = CanvasCubeRenderer();
+    addTearDown(renderer.dispose);
+    final camera = OrbitCameraController();
+    final animation = CubeAnimationController(target: renderer);
+    addTearDown(animation.dispose);
+    final scramble = const CubeScrambler().scramble(random: math.Random(31));
+    animation.enqueueAll(scramble.moves);
+    animation.advance(20);
+    final committed = await _pixels(renderer, camera);
+    final snapshot = codec.encode(animation.cubeState);
+    animation.reset();
+    expect(listEquals(await _pixels(renderer, camera), committed), isFalse);
+    renderer.synchronize(codec.decode(snapshot));
+    expect(renderer.matches(scramble.state), isTrue);
+    expect(listEquals(await _pixels(renderer, camera), committed), isTrue);
   });
 
   test('Canvas previews a turn and restores the solved view on undo', () async {

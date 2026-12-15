@@ -1,10 +1,15 @@
 # rubik_resolve_easy
 
-Rubik 3D simulator Phase 2: 26 cubies độc lập, 54 sticker có độ dày, thân nhựa
+Rubik 3D simulator Phase 3 gồm 26 cubies độc lập, 54 sticker có độ dày, thân nhựa
 bo cạnh, vật liệu PBR, ánh sáng studio và shadow. Màn hình chính hỗ trợ orbit
 360° theo chiều ngang, pinch/scroll và nút zoom, reset camera, portrait và
-landscape. Engine thuần Dart hỗ trợ 18 move, animation xoay tầng, queue,
-scramble, undo/redo và lịch sử.
+landscape. Engine thuần Dart hỗ trợ 18 move, phân tích chuỗi ký hiệu,
+scramble, undo/redo, kiểm tra tính hợp lệ vật lý và lưu/khôi phục trạng thái
+bằng JSON. Trình điều khiển animation chỉ ghi nhận move sau khi renderer
+xác nhận đúng vị trí và hướng của các cubie.
+
+Xem [quy ước Phase 3](docs/phase_3_engine.md) để biết cách dùng engine,
+kiểm tra trạng thái và xuất 54 facelet theo thứ tự `URFDLB` cho solver sau này.
 
 ## SDK và renderer
 
@@ -28,11 +33,18 @@ flutter run --enable-flutter-gpu --enable-impeller
 
 Chạy ứng dụng trên Web bằng `flutter run -d chrome`.
 
-Chế độ **Orbit** giữ thao tác camera của Phase 1. Để xoay tầng, chọn mặt
-U/D/L/R/F/B rồi chọn **Turn**: kéo phải để clockwise, kéo trái để prime.
-Thả trước ngưỡng 35% hoặc kéo trở lại tâm để hủy; pointer cancel cũng phục hồi
-trạng thái trước đó. Chiều clockwise được nhìn từ bên ngoài mặt đã chọn.
-Có thể dùng ba nút của mặt đang chọn hoặc mở **All 18 moves**.
+**Auto** là chế độ mặc định. Chạm vào ô cạnh hoặc góc, kéo dọc theo hàng
+hoặc cột ngoài để xoay tầng. Viền sáng đánh dấu ô đã chạm. Khi xác định
+được hướng kéo, ứng dụng hiển thị ký hiệu của nước đi và xoay tầng theo tay.
+Thả sau ngưỡng 35% để hoàn thành một góc 90°. Kéo ngược về điểm bắt đầu
+hoặc thả trước ngưỡng để hủy. Kéo ở nền hoặc ô tâm để xoay camera. Chụm
+hoặc tách hai ngón để zoom và hủy thao tác xoay tầng đang kéo. Ứng dụng
+chỉ xoay sáu tầng ngoài, bỏ qua hướng kéo mơ hồ và các lát giữa.
+
+**Orbit** cho phép kéo ở bất cứ đâu để xoay camera. Trong **Turn**, chọn
+mặt U/D/L/R/F/B rồi kéo phải theo chiều kim đồng hồ hoặc kéo trái theo
+chiều ngược lại khi nhìn từ bên ngoài mặt đã chọn. Có thể dùng ba nút của
+mặt đang chọn hoặc mở **All 18 moves** ở mọi chế độ.
 
 Panel điều khiển có thể cuộn: Reset cube, Scramble (20 move), Undo, Redo và
 Clear queue. Các nút move được xếp hàng theo thứ tự bấm. Undo/Redo và đổi mặt/
@@ -112,9 +124,11 @@ và ticker của ứng dụng. Chế độ Canvas dùng chung camera và phép x
 - `lib/app/`: app, theme và GetIt factory.
 - `features/simulator/domain/models/`: tọa độ nguyên, cubie, orientation, move
   và CubeState thuần Dart; không import Flutter hoặc renderer.
-- `domain/services/`: move engine, notation parser và scramble generator.
+- `domain/services/` chứa move engine, parser, scramble, history, validator,
+  codec và giao diện solver.
 - `presentation/rendering/`: mesh bo cạnh, Scene graph, PBR, ánh sáng, shadow.
-- `presentation/controllers/`: camera orbit, animation queue và history.
+- `presentation/controllers/` điều khiển camera orbit, thao tác chạm, hàng đợi animation
+  và đồng bộ trạng thái với renderer.
 - `presentation/cubit/`: loading, ready, failure và vòng đời renderer.
 - `presentation/widgets/`: viewport, gesture, repaint và lifecycle.
 - `presentation/pages/`: bố cục studio responsive và toolbar.
@@ -136,6 +150,20 @@ Tái sử dụng tài nguyên, không tạo geometry ở mỗi frame. Orbit đư
 logical cube state. Chi tiết quy ước tọa độ nằm trong
 `docs/phase_2_coordinates.md`; kết quả và checklist trong
 `docs/phase_2_runtime_checks.md`.
+
+## Chọn ô và hướng xoay
+
+`CubePicker` dùng ma trận `getViewTransform` của camera đang hiển thị để
+chiếu ngược điểm chạm thành tia trong không gian 3D. Tia cắt các mặt phẳng
+hướng về camera ở độ cao sticker riêng của từng renderer. Vị trí giao điểm
+cho biết ô trên mặt và cubie đang chiếm ô đó trong `CubeState`. Vùng nhận
+chạm rộng hơn sticker một chút để dễ thao tác trên điện thoại.
+
+Với pháp tuyến mặt chạm `n` và pháp tuyến tầng ngoài `a`, hướng kéo thuận
+trên mặt là `n × a`. Picker chiếu hai hướng khả dĩ lên màn hình, chọn hướng
+gần nhất và khóa trục sau khi kéo đủ xa. `CubeTouchController` gửi nước đi
+cho `CubeAnimationController` để dùng chung cơ chế preview, hoàn tất và
+hoàn tác với các nút điều khiển. Không cần thêm collider hay thư viện vật lý.
 
 ## Asset tùy chọn
 

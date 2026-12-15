@@ -43,6 +43,12 @@ final class OrbitCameraController {
     _rebaseYaw();
   }
 
+  void stop() {
+    _targetYaw = _yaw;
+    _targetPitch = _pitch;
+    _targetDistance = _distance;
+  }
+
   /// A factor greater than one zooms in; less than one zooms out.
   void zoomBy(double factor) {
     if (!factor.isFinite || factor <= 0) return;

@@ -8,14 +8,14 @@ final class CubeEngine {
   const CubeEngine();
 
   CubeState apply(CubeState state, CubeMove move) {
-    final rotation = const CubeOrientation.identity().rotated(move);
+    final rotation = CubeOrientation.forMove(move);
     return CubeState(
       state.cubies.map(
         (cubie) => move.affects(cubie.position)
             ? CubieState(
                 definition: cubie.definition,
                 position: rotation.transform(cubie.position),
-                orientation: cubie.orientation.rotated(move),
+                orientation: rotation.multiply(cubie.orientation),
               )
             : cubie,
       ),
@@ -29,4 +29,7 @@ final class CubeEngine {
     }
     return result;
   }
+
+  List<CubeMove> inverseSequence(Iterable<CubeMove> moves) =>
+      List.unmodifiable(moves.toList().reversed.map((move) => move.inverse));
 }

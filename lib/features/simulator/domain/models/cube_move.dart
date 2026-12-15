@@ -15,7 +15,7 @@ final class CubeMove {
   final CubeFace face;
   final int turns;
 
-  int get axis => face.normalX != 0 ? 0 : (face.normalY != 0 ? 1 : 2);
+  int get axis => face.axis;
 
   int get _normalSign => face.normalX + face.normalY + face.normalZ;
 
@@ -27,21 +27,10 @@ final class CubeMove {
 
   CubeMove get inverse => CubeMove(face, turns == 2 ? 2 : 4 - turns);
 
-  bool affects(GridPosition position) =>
-      position.x * face.normalX +
-          position.y * face.normalY +
-          position.z * face.normalZ ==
-      1;
+  bool affects(GridPosition position) => face.contains(position);
 
   String get notation {
-    final letter = switch (face) {
-      CubeFace.up => 'U',
-      CubeFace.down => 'D',
-      CubeFace.left => 'L',
-      CubeFace.right => 'R',
-      CubeFace.front => 'F',
-      CubeFace.back => 'B',
-    };
+    final letter = face.letter;
     return '$letter${turns == 1 ? '' : (turns == 2 ? '2' : "'")}';
   }
 

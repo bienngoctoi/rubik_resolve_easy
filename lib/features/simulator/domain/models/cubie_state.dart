@@ -13,13 +13,7 @@ final class CubieState {
     required this.orientation,
   }) : worldStickers = _worldStickers(definition, orientation) {
     if (position.isCore ||
-        worldStickers.keys.any(
-          (face) =>
-              position.x * face.normalX +
-                  position.y * face.normalY +
-                  position.z * face.normalZ !=
-              1,
-        )) {
+        worldStickers.keys.any((face) => !face.contains(position))) {
       throw ArgumentError('Cubie stickers must face outwards at its position.');
     }
   }

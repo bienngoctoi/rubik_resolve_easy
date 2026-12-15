@@ -7,6 +7,7 @@ import '../../domain/models/cube_face.dart';
 import '../../domain/models/cube_move.dart';
 import '../../domain/models/cube_state.dart';
 import '../../domain/services/cube_engine.dart';
+import '../../domain/services/cube_history.dart';
 import '../../domain/services/cube_scrambler.dart';
 
 /// The small rendering boundary keeps queue/history tests independent of GPU.
@@ -16,23 +17,21 @@ abstract interface class CubeAnimationTarget {
   bool matches(CubeState state);
 }
 
-enum _HistoryAction { append, undo, redo, none }
+enum CubeInteractionMode { auto, orbit, turn }
 
 class _Turn {
   _Turn({
     required this.before,
     required this.after,
     required this.move,
-    required this.action,
     required this.duration,
     this.startFraction = 0,
     this.endFraction = 1,
   });
 
   final CubeState before;
-  final CubeState after;
+  final CubeHistory after;
   final CubeMove move;
-  final _HistoryAction action;
   final double duration;
   final double startFraction;
   final double endFraction;
@@ -44,29 +43,20 @@ class _Turn {
 /// the viewport supplies foreground frame time, so backgrounding pauses turns.
 class CubeAnimationController extends ChangeNotifier {
   CubeAnimationController({
-    required CubeAnimationTarget target,
+    required this._target,
     CubeEngine engine = const CubeEngine(),
     Duration quarterTurnDuration = const Duration(milliseconds: 240),
-  }) : this._(target, engine, quarterTurnDuration);
-
-  CubeAnimationController._(
-    this._target,
-    this._engine,
-    Duration quarterTurnDuration,
-  ) {
+  }) : _history = CubeHistory(engine: engine) {
     this.quarterTurnDuration = quarterTurnDuration;
-    _target.synchronize(_cubeState);
-    if (!_target.matches(_cubeState)) {
+    _target.synchronize(cubeState);
+    if (!_target.matches(cubeState)) {
       throw StateError('Renderer does not match the initial cube state.');
     }
   }
 
   final CubeAnimationTarget _target;
-  final CubeEngine _engine;
   final Queue<CubeMove> _pending = Queue();
-  final List<CubeMove> _history = [];
-  final List<CubeMove> _redo = [];
-  CubeState _cubeState = CubeState.solved();
+  CubeHistory _history;
   late Duration _quarterTurnDuration;
   _Turn? _turn;
   CubeFace? _gestureFace;
@@ -75,21 +65,28 @@ class CubeAnimationController extends ChangeNotifier {
   bool _faulted = false;
   String? _error;
   CubeFace _selectedFace = CubeFace.front;
-  bool _turnMode = false;
+  CubeInteractionMode _mode = CubeInteractionMode.auto;
   String _scrambleNotation = '';
 
-  CubeState get cubeState => _cubeState;
-  List<CubeMove> get history => List.unmodifiable(_history);
-  int get redoCount => _redo.length;
+  CubeState get cubeState => _history.state;
+  List<CubeMove> get history => _history.moves;
+  String get historyNotation => _history.notation;
+  int get redoCount => _history.redoCount;
   int get pendingCount => _pending.length;
   bool get isAnimating => _turn != null;
   bool get isGesturing => _gestureFace != null;
   bool get isBusy => isAnimating || isGesturing || _pending.isNotEmpty;
   bool get hasWork => isAnimating || _pending.isNotEmpty;
-  bool get canUndo => !_disposed && !_faulted && !isBusy && _history.isNotEmpty;
-  bool get canRedo => !_disposed && !_faulted && !isBusy && _redo.isNotEmpty;
+  bool get canUndo =>
+      !_disposed && !_faulted && !isBusy && _history.undoMove != null;
+  bool get canRedo =>
+      !_disposed && !_faulted && !isBusy && _history.redoMove != null;
   CubeFace get selectedFace => _selectedFace;
-  bool get turnMode => _turnMode;
+  CubeInteractionMode get mode => _mode;
+  bool get turnMode => _mode == CubeInteractionMode.turn;
+  CubeMove? get gestureMove => _gestureFace == null
+      ? null
+      : CubeMove(_gestureFace!, _gestureFraction < 0 ? 3 : 1);
   String get scrambleNotation => _scrambleNotation;
   String? get error => _error;
   bool get isFaulted => _faulted;
@@ -112,9 +109,12 @@ class CubeAnimationController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setTurnMode(bool value) {
+  void setTurnMode(bool value) =>
+      setMode(value ? CubeInteractionMode.turn : CubeInteractionMode.orbit);
+
+  void setMode(CubeInteractionMode mode) {
     if (_disposed || isBusy) return;
-    _turnMode = value;
+    _mode = mode;
     notifyListeners();
   }
 
@@ -131,20 +131,20 @@ class CubeAnimationController extends ChangeNotifier {
 
   void scramble({int length = 20}) {
     if (_disposed || _faulted || isBusy) return;
-    final moves = CubeScrambler().generate(length: length);
-    _scrambleNotation = moves.map((move) => move.notation).join(' ');
-    enqueueAll(moves);
+    final scramble = const CubeScrambler().scramble(length: length);
+    _scrambleNotation = scramble.notation;
+    enqueueAll(scramble.moves);
   }
 
   void undo() {
     if (!canUndo) return;
-    _start(_history.last.inverse, _HistoryAction.undo);
+    _start(_history.undoMove!, _history.undo());
     notifyListeners();
   }
 
   void redo() {
     if (!canRedo) return;
-    _start(_redo.last, _HistoryAction.redo);
+    _start(_history.redoMove!, _history.redo());
     notifyListeners();
   }
 
@@ -161,7 +161,7 @@ class CubeAnimationController extends ChangeNotifier {
     _turn = null;
     _gestureFace = null;
     _gestureFraction = 0;
-    _restore(_cubeState);
+    _restore(cubeState);
     notifyListeners();
   }
 
@@ -171,19 +171,25 @@ class CubeAnimationController extends ChangeNotifier {
     _turn = null;
     _gestureFace = null;
     _gestureFraction = 0;
-    final solved = CubeState.solved();
-    if (_restore(solved)) {
-      _cubeState = solved;
-      _history.clear();
-      _redo.clear();
+    final solved = _history.reset();
+    if (_restore(solved.state)) {
+      _history = solved;
       _scrambleNotation = '';
       _error = null;
     }
     notifyListeners();
   }
 
-  bool beginGesture() {
-    if (_disposed || _faulted || !_turnMode || isBusy) return false;
+  bool beginGesture({CubeMove? directMove}) {
+    if (_disposed || _faulted || isBusy) return false;
+    if (directMove == null) {
+      if (!turnMode) return false;
+    } else {
+      if (_mode != CubeInteractionMode.auto || directMove.turns == 2) {
+        return false;
+      }
+      _selectedFace = directMove.face;
+    }
     _gestureFace = _selectedFace;
     _gestureFraction = 0;
     _error = null;
@@ -191,17 +197,15 @@ class CubeAnimationController extends ChangeNotifier {
     return true;
   }
 
-  /// Positive horizontal drag previews clockwise as seen outside the selected
-  /// face. This explicit mode avoids guessing a face from a 2D hit position.
   void previewGesture(double quarterTurns) {
     final face = _gestureFace;
     if (_disposed || face == null || !quarterTurns.isFinite) return;
     _gestureFraction = quarterTurns.clamp(-1.0, 1.0);
     try {
       final move = CubeMove(face);
-      _target.previewTurn(_cubeState, move, move.radians * _gestureFraction);
+      _target.previewTurn(cubeState, move, move.radians * _gestureFraction);
     } catch (error) {
-      _fail(error, _cubeState);
+      _fail(error);
     }
     notifyListeners();
   }
@@ -218,17 +222,16 @@ class CubeAnimationController extends ChangeNotifier {
     final end = commit ? 1.0 : 0.0;
     if ((end - start).abs() < 0.000001) {
       if (commit) {
-        _start(move, _HistoryAction.append);
+        _start(move);
         advance(_secondsPerQuarter);
       } else {
-        _restore(_cubeState);
+        _restore(cubeState);
       }
     } else {
       _turn = _Turn(
-        before: _cubeState,
-        after: commit ? _engine.apply(_cubeState, move) : _cubeState,
+        before: cubeState,
+        after: commit ? _history.apply(move) : _history,
         move: move,
-        action: commit ? _HistoryAction.append : _HistoryAction.none,
         duration: math.max(0.06, _secondsPerQuarter * (end - start).abs()),
         startFraction: start,
         endFraction: end,
@@ -240,12 +243,12 @@ class CubeAnimationController extends ChangeNotifier {
   double get _secondsPerQuarter =>
       _quarterTurnDuration.inMicroseconds / Duration.microsecondsPerSecond;
 
-  void _start(CubeMove move, _HistoryAction action) {
+  void _start(CubeMove move, [CubeHistory? proposed]) {
+    _error = null;
     _turn = _Turn(
-      before: _cubeState,
-      after: _engine.apply(_cubeState, move),
+      before: cubeState,
+      after: proposed ?? _history.apply(move),
       move: move,
-      action: action,
       duration: _secondsPerQuarter * (move.turns == 2 ? 1.5 : 1),
     );
   }
@@ -260,7 +263,7 @@ class CubeAnimationController extends ChangeNotifier {
     var changed = false;
     while (remaining > 0 && hasWork) {
       if (_turn == null) {
-        _start(_pending.removeFirst(), _HistoryAction.append);
+        _start(_pending.removeFirst());
       }
       final turn = _turn!;
       final consumed = math.min(remaining, turn.duration - turn.elapsed);
@@ -277,28 +280,17 @@ class CubeAnimationController extends ChangeNotifier {
           turn.move.radians * fraction,
         );
         if (progress >= 1) {
-          _target.synchronize(turn.after);
-          if (!_target.matches(turn.after)) {
+          _target.synchronize(turn.after.state);
+          if (!_target.matches(turn.after.state)) {
             throw StateError(
               'Final render transform does not match cube state.',
             );
           }
-          _cubeState = turn.after;
-          switch (turn.action) {
-            case _HistoryAction.append:
-              _history.add(turn.move);
-              _redo.clear();
-            case _HistoryAction.undo:
-              _redo.add(_history.removeLast());
-            case _HistoryAction.redo:
-              _history.add(_redo.removeLast());
-            case _HistoryAction.none:
-              break;
-          }
+          _history = turn.after;
           _turn = null;
         }
       } catch (error) {
-        _fail(error, turn.before);
+        _fail(error);
       }
       changed = true;
     }
@@ -306,13 +298,12 @@ class CubeAnimationController extends ChangeNotifier {
     return changed;
   }
 
-  void _fail(Object error, CubeState before) {
+  void _fail(Object error) {
     _pending.clear();
     _turn = null;
     _gestureFace = null;
     _gestureFraction = 0;
-    _cubeState = before;
-    if (_restore(before)) {
+    if (_restore(cubeState)) {
       _error = 'The turn was cancelled. Reset the cube if it cannot continue.';
     }
     debugPrint('Cube animation failed: $error');
