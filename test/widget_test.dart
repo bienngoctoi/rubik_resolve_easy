@@ -25,19 +25,23 @@ void main() {
       configureDependencies();
       await tester.pumpWidget(const RubikApp());
       await tester.pumpAndSettle();
+      await _play(tester);
+      await tester.pumpAndSettle();
 
       final viewport = find.byKey(const ValueKey('cube_scene_paint'));
       expect(viewport, findsOneWidget);
       final cubit = BlocProvider.of<SimulatorCubit>(tester.element(viewport));
       expect(
-        cubit.state.renderer,
+        cubit.renderer,
         hostUsesImpeller ? isA<Cube3DRenderer>() : isA<CanvasCubeRenderer>(),
       );
+      await tester.tap(find.byKey(const ValueKey('manual_toggle')));
+      await tester.pumpAndSettle();
       final turn = find.byKey(const ValueKey('selected_move_F'));
       await tester.ensureVisible(turn);
       await tester.tap(turn);
       await tester.pumpAndSettle();
-      expect(cubit.state.animation!.cubeState.isSolved, isFalse);
+      expect(cubit.state.cubeState.isSolved, isFalse);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -62,8 +66,12 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
+      configureDependencies();
       await tester.pumpWidget(const RubikApp());
       expect(find.text('Rubik Studio'), findsOneWidget);
+      await _play(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.text('Preparing your cube'), findsOneWidget);
       expect(find.byTooltip('Reset camera'), findsOneWidget);
       expect(find.byTooltip('Zoom in'), findsOneWidget);
@@ -83,7 +91,9 @@ void main() {
         throw StateError('Unavailable GPU');
       }),
     );
+    configureDependencies();
     await tester.pumpWidget(const RubikApp());
+    await _play(tester);
     await tester.pumpAndSettle();
     expect(find.text('The studio could not open'), findsOneWidget);
     expect(find.textContaining('Unavailable GPU'), findsNothing);
@@ -92,4 +102,11 @@ void main() {
     expect(attempts, 2);
     expect(tester.takeException(), isNull);
   });
+}
+
+Future<void> _play(WidgetTester tester) async {
+  final play = find.byKey(const ValueKey('play_now'));
+  await tester.ensureVisible(play);
+  await tester.pumpAndSettle();
+  await tester.tap(play);
 }

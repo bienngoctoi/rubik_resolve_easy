@@ -1,7 +1,11 @@
-# rubik_resolve_easy
+# Rubik Studio · Phase 4
 
-Rubik 3D simulator Phase 3 gồm 26 cubies độc lập, 54 sticker có độ dày, thân nhựa
-bo cạnh, vật liệu PBR, ánh sáng studio và shadow. Màn hình chính hỗ trợ orbit
+Từ Home, chọn **Play now** để mở Simulator. Nút bánh răng mở Settings ngay
+cả trong lúc chơi. Learn và Scan & Solve là hai màn hình giới thiệu tính năng
+sắp ra mắt. Xem [thiết kế và kiểm thử Phase 4](docs/phase_4_studio.md).
+
+Khối Rubik 3D gồm 26 cubies độc lập, 54 sticker có độ dày, thân nhựa
+bo cạnh, vật liệu PBR, ánh sáng studio và shadow. Simulator hỗ trợ orbit
 360° theo chiều ngang, pinch/scroll và nút zoom, reset camera, portrait và
 landscape. Engine thuần Dart hỗ trợ 18 move, phân tích chuỗi ký hiệu,
 scramble, undo/redo, kiểm tra tính hợp lệ vật lý và lưu/khôi phục trạng thái
@@ -31,7 +35,9 @@ flutter pub get
 flutter run --enable-flutter-gpu --enable-impeller
 ```
 
-Chạy ứng dụng trên Web bằng `flutter run -d chrome`.
+Chạy ứng dụng trên Web bằng `flutter run -d chrome`. Simulator dùng WebGL2
+của Flutter Scene 0.16.0 khi khởi tạo thành công. Nếu bước khởi tạo trên Web
+phát sinh lỗi, ứng dụng chuyển sang Canvas.
 
 **Auto** là chế độ mặc định. Chạm vào ô cạnh hoặc góc, kéo dọc theo hàng
 hoặc cột ngoài để xoay tầng. Viền sáng đánh dấu ô đã chạm. Khi xác định
@@ -41,16 +47,18 @@ hoặc thả trước ngưỡng để hủy. Kéo ở nền hoặc ô tâm để
 hoặc tách hai ngón để zoom và hủy thao tác xoay tầng đang kéo. Ứng dụng
 chỉ xoay sáu tầng ngoài, bỏ qua hướng kéo mơ hồ và các lát giữa.
 
+Mở **Manual moves** để chọn chế độ hoặc dùng nút xoay từng mặt.
 **Orbit** cho phép kéo ở bất cứ đâu để xoay camera. Trong **Turn**, chọn
 mặt U/D/L/R/F/B rồi kéo phải theo chiều kim đồng hồ hoặc kéo trái theo
 chiều ngược lại khi nhìn từ bên ngoài mặt đã chọn. Có thể dùng ba nút của
 mặt đang chọn hoặc mở **All 18 moves** ở mọi chế độ.
 
-Panel điều khiển có thể cuộn: Reset cube, Scramble (20 move), Undo, Redo và
-Clear queue. Các nút move được xếp hàng theo thứ tự bấm. Undo/Redo và đổi mặt/
-chế độ chỉ khả dụng khi idle. Clear queue giữ move đang chạy và bỏ các move
-chưa bắt đầu. Reset cube hủy toàn bộ công việc, xóa history và đưa về solved;
-Reset view chỉ đưa camera về góc mặc định.
+**Scramble** bắt đầu từ khối đã giải và trộn 20 nước. Đồng hồ chạy từ nước
+đầu tiên của người chơi sau khi trộn xong và dừng khi giải được khối.
+Các nút xoay đưa nước đi vào hàng đợi theo thứ tự bấm. Undo, Redo và đổi mặt
+hoặc chế độ khả dụng khi khối đứng yên. **Clear queue** giữ nước đang chạy
+và bỏ các nước chưa bắt đầu. **Reset cube** xóa lịch sử, đặt lại đồng hồ và
+đưa khối về trạng thái đã giải. **Reset view** chỉ đặt lại camera.
 
 Android và iOS đã bật Flutter GPU trong manifest/plist để ứng dụng dùng được
 GPU khi mở từ launcher. Giữ Impeller bật khi chạy ứng dụng.
@@ -106,11 +114,9 @@ hộp màu đỏ có ánh sáng, camera tự orbit.
 Đây là probe renderer, chưa phải cube simulator. Kiểm tra thêm mở lại từ
 launcher, resize và background/resume trên từng nền tảng.
 
-Đã xác minh trên máy phát triển bằng Flutter tester có bật Impeller/GPU:
-biên dịch native, shader assets, PBR, geometry, shadow và camera đều đạt. Android,
-iOS và Web cần kiểm chứng runtime riêng; kết quả host không thay thế kiểm
-thử thiết bị thực. Môi trường agent hiện chặn một số thao tác ghi cache SDK,
-telemetry và kết nối thiết bị, nên chưa xác minh được build APK/Web tại đây.
+Đã kiểm tra shader, PBR, hình học, bóng đổ, camera và giao diện trong Flutter
+tester có bật Impeller/GPU trên máy phát triển. Đã biên dịch bản Web release.
+Cần kiểm tra thêm bản APK, thiết bị Android/iOS và trình duyệt thực tế.
 
 ## API của Flutter Scene 0.16
 
@@ -121,7 +127,9 @@ và ticker của ứng dụng. Chế độ Canvas dùng chung camera và phép x
 
 ## Cấu trúc ứng dụng
 
-- `lib/app/`: app, theme và GetIt factory.
+- `lib/app/` chứa định tuyến, giao diện dùng chung, theme và đăng ký GetIt.
+- `lib/features/home/` chứa Home, hình khối minh họa và hai màn hình giới thiệu.
+- `lib/features/settings/` quản lý tùy chọn và thống kê trên thiết bị.
 - `features/simulator/domain/models/`: tọa độ nguyên, cubie, orientation, move
   và CubeState thuần Dart; không import Flutter hoặc renderer.
 - `domain/services/` chứa move engine, parser, scramble, history, validator,
@@ -129,7 +137,7 @@ và ticker của ứng dụng. Chế độ Canvas dùng chung camera và phép x
 - `presentation/rendering/`: mesh bo cạnh, Scene graph, PBR, ánh sáng, shadow.
 - `presentation/controllers/` điều khiển camera orbit, thao tác chạm, hàng đợi animation
   và đồng bộ trạng thái với renderer.
-- `presentation/cubit/`: loading, ready, failure và vòng đời renderer.
+- `presentation/cubit/` quản lý phiên chơi, đồng hồ và vòng đời renderer.
 - `presentation/widgets/`: viewport, gesture, repaint và lifecycle.
 - `presentation/pages/`: bố cục studio responsive và toolbar.
 
@@ -141,9 +149,9 @@ khi commit state/history. Camera chỉ thay đổi góc nhìn. Ticker dừng khi
 ổn định và khi app xuống background. Pixel ratio render giới hạn tối đa 2 để
 kiểm soát kích thước render target.
 
-Giới hạn: góc dọc giới hạn trước hai cực để tránh camera bị lật; vẫn xem được
-cả mặt dưới. Chỉ có dark theme. Chưa đo FPS/memory trên Android/iOS/Web, chưa
-cam kết hiệu năng production. Xem `docs/phase_1_runtime_checks.md`.
+Góc dọc dừng trước hai cực để tránh camera bị lật. Có thể xem cả mặt dưới.
+Chưa đo FPS và bộ nhớ trên Android, iOS và Web. Xem thêm
+`docs/phase_1_runtime_checks.md`.
 
 Chờ `Scene.initializeStaticResources()` trước khi tạo geometry/material.
 Tái sử dụng tài nguyên, không tạo geometry ở mỗi frame. Orbit được tách khỏi

@@ -1,24 +1,234 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../app/theme/app_theme.dart';
 import '../../domain/models/cube_face.dart';
 import '../../domain/models/cube_move.dart';
 import '../controllers/cube_animation_controller.dart';
+import '../cubit/simulator_cubit.dart';
 
-/// A small testing panel. It only sends intent to the animation owner; the
-/// controller decides when moves, history and logical state can be committed.
 class SimulatorControls extends StatefulWidget {
-  const SimulatorControls({super.key, required this.controller});
-
-  final CubeAnimationController controller;
+  const SimulatorControls({super.key, this.manual = true, this.direct = true});
+  final bool manual;
+  final bool direct;
 
   @override
   State<SimulatorControls> createState() => _SimulatorControlsState();
 }
 
 class _SimulatorControlsState extends State<SimulatorControls> {
-  bool _showAllMoves = false;
+  bool _expanded = false;
 
+  @override
+  Widget build(BuildContext context) {
+    final cubit = context.read<SimulatorCubit>();
+    return BlocBuilder<SimulatorCubit, SimulatorState>(
+      buildWhen: (previous, next) =>
+          previous.status != next.status ||
+          previous.isBusy != next.isBusy ||
+          previous.mode != next.mode ||
+          previous.isScrambling != next.isScrambling ||
+          previous.scrambleNotation != next.scrambleNotation ||
+          previous.pendingCount != next.pendingCount ||
+          !identical(previous.cubeState, next.cubeState) ||
+          previous.error != next.error,
+      builder: (context, state) {
+        final controller = cubit.animation;
+        if (controller == null) return const SizedBox.shrink();
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(Studio.gap),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _History(state),
+                const SizedBox(height: Studio.gap),
+                LayoutBuilder(
+                  builder: (context, bounds) {
+                    final scramble = FilledButton.icon(
+                      key: const ValueKey('action_scramble'),
+                      onPressed: state.isBusy ? null : cubit.scramble,
+                      style: FilledButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      icon: const Icon(Icons.shuffle_rounded, size: 20),
+                      label: const Text('Scramble'),
+                    );
+                    final tools = [
+                      IconButton(
+                        key: const ValueKey('action_undo'),
+                        tooltip: 'Undo',
+                        onPressed: state.canUndo ? cubit.undo : null,
+                        icon: const Icon(Icons.undo_rounded),
+                      ),
+                      IconButton(
+                        key: const ValueKey('action_redo'),
+                        tooltip: 'Redo',
+                        onPressed: state.canRedo ? cubit.redo : null,
+                        icon: const Icon(Icons.redo_rounded),
+                      ),
+                      IconButton(
+                        key: const ValueKey('action_reset_cube'),
+                        tooltip: 'Reset cube',
+                        onPressed: cubit.reset,
+                        icon: const Icon(Icons.restart_alt_rounded),
+                      ),
+                    ];
+                    if (bounds.maxWidth <
+                        170 + MediaQuery.textScalerOf(context).scale(15) * 9) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
+                        children: [
+                          scramble,
+                          Wrap(
+                            alignment: WrapAlignment.spaceEvenly,
+                            children: tools,
+                          ),
+                        ],
+                      );
+                    }
+                    return Row(
+                      spacing: 6,
+                      children: [
+                        Expanded(child: scramble),
+                        ...tools,
+                      ],
+                    );
+                  },
+                ),
+                if (state.error != null)
+                  Text(
+                    state.error!,
+                    style: TextStyle(color: context.colors.error),
+                  ),
+                if (widget.manual) ...[
+                  const SizedBox(height: Studio.small),
+                  const Divider(),
+                  TextButton(
+                    key: const ValueKey('manual_toggle'),
+                    onPressed: () => setState(() => _expanded = !_expanded),
+                    style: TextButton.styleFrom(
+                      foregroundColor: context.colors.onSurface,
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.tune_rounded),
+                        const SizedBox(width: 10),
+                        const Expanded(child: Text('Manual moves')),
+                        Icon(
+                          _expanded
+                              ? Icons.expand_less_rounded
+                              : Icons.expand_more_rounded,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_expanded)
+                    _ManualPanel(controller, direct: widget.direct),
+                ],
+                if (state.pendingCount > 0 || state.isScrambling)
+                  TextButton.icon(
+                    key: const ValueKey('action_clear_queue'),
+                    icon: const Icon(Icons.clear_all_rounded),
+                    onPressed: state.pendingCount > 0
+                        ? controller.clearPending
+                        : null,
+                    label: Text('Clear queue (${state.pendingCount})'),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _History extends StatelessWidget {
+  const _History(this.state);
+  final SimulatorState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = state.scrambleNotation.isEmpty
+        ? state.history.length
+        : state.moveCount;
+    final recent = count.clamp(0, 40);
+    return Column(
+      children: [
+        if (state.scrambleNotation.isNotEmpty)
+          _Sequence(
+            key: ValueKey(state.scrambleNotation),
+            label: 'Scramble',
+            notation: state.scrambleNotation,
+          ),
+        _Sequence(
+          label: 'History',
+          showEnd: true,
+          notation: recent == 0
+              ? 'No moves yet'
+              : state.history
+                    .skip(state.history.length - recent)
+                    .map((move) => move.notation)
+                    .join('  '),
+        ),
+      ],
+    );
+  }
+}
+
+class _Sequence extends StatelessWidget {
+  const _Sequence({
+    super.key,
+    required this.label,
+    required this.notation,
+    this.showEnd = false,
+  });
+  final String label;
+  final String notation;
+  final bool showEnd;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 4),
+    child: Row(
+      children: [
+        Expanded(child: Text(label, style: context.type.bodySmall)),
+        const SizedBox(width: 12),
+        Expanded(
+          flex: 2,
+          child: SingleChildScrollView(
+            reverse: showEnd,
+            scrollDirection: Axis.horizontal,
+            child: Text(
+              notation,
+              key: ValueKey('notation_$label'),
+              style: context.type.titleSmall?.copyWith(
+                fontFeatures: Studio.numbers,
+              ),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ManualPanel extends StatefulWidget {
+  const _ManualPanel(this.controller, {required this.direct});
+  final CubeAnimationController controller;
+  final bool direct;
+
+  @override
+  State<_ManualPanel> createState() => _ManualPanelState();
+}
+
+class _ManualPanelState extends State<_ManualPanel> {
+  bool _showAllMoves = false;
   static const _faces = [
     CubeFace.up,
     CubeFace.down,
@@ -31,305 +241,108 @@ class _SimulatorControlsState extends State<SimulatorControls> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
-    return ListenableBuilder(
-      listenable: controller,
-      builder: (context, _) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: StudioColors.surface.withValues(alpha: 0.85),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: StudioColors.line),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
+    final colors = context.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.direct)
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
             children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'LAYER CONTROLS',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: StudioColors.accent,
-                        fontSize: 10,
-                        letterSpacing: 1.2,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '${controller.history.length} moves',
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (final mode in CubeInteractionMode.values) ...[
-                    if (mode != CubeInteractionMode.auto)
-                      const SizedBox(width: 4),
-                    Expanded(
-                      child: _ModeButton(
-                        label: switch (mode) {
-                          CubeInteractionMode.auto => 'Auto',
-                          CubeInteractionMode.orbit => 'Orbit',
-                          CubeInteractionMode.turn => 'Turn',
-                        },
-                        selected: controller.mode == mode,
-                        onPressed: controller.isBusy
-                            ? null
-                            : () => controller.setMode(mode),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  for (final face in _faces)
-                    ChoiceChip(
-                      key: ValueKey('select_face_${face.letter}'),
-                      label: Text(face.letter),
-                      showCheckmark: false,
-                      selected: controller.selectedFace == face,
-                      onSelected: controller.isBusy
-                          ? null
-                          : (_) => controller.selectFace(face),
-                      padding: EdgeInsets.zero,
-                      labelPadding: const EdgeInsets.symmetric(horizontal: 8),
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                ],
-              ),
-              Row(
-                children: [
-                  for (final turns in [1, 3, 2])
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 2),
-                        child: _MoveButton(
-                          move: CubeMove(controller.selectedFace, turns),
-                          controller: controller,
-                          keyPrefix: 'selected_move_',
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                switch (controller.mode) {
-                  CubeInteractionMode.auto =>
-                    'Drag a layer to turn it. Drag outside to orbit.',
-                  CubeInteractionMode.orbit =>
-                    'Drag anywhere to orbit. Pinch to zoom.',
-                  CubeInteractionMode.turn =>
-                    'Drag right for clockwise, left for inverse. Release to turn.',
-                },
-                style: const TextStyle(
-                  color: StudioColors.muted,
-                  fontSize: 11,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 4,
-                runSpacing: 4,
-                children: [
-                  _ActionButton(
-                    label: 'Reset cube',
-                    onPressed: controller.reset,
-                  ),
-                  _ActionButton(
-                    label: 'Scramble',
-                    onPressed: controller.isBusy ? null : controller.scramble,
-                  ),
-                  _ActionButton(
-                    label: 'Undo',
-                    onPressed: controller.canUndo ? controller.undo : null,
-                  ),
-                  _ActionButton(
-                    label: 'Redo',
-                    onPressed: controller.canRedo ? controller.redo : null,
-                  ),
-                  _ActionButton(
-                    label: 'Clear queue',
-                    onPressed: controller.pendingCount > 0
-                        ? controller.clearPending
+              for (final mode in CubeInteractionMode.values)
+                TextButton(
+                  key: ValueKey('mode_${mode.name}'),
+                  onPressed: controller.isBusy
+                      ? null
+                      : () => controller.setMode(mode),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    backgroundColor: controller.mode == mode
+                        ? colors.primary.withValues(alpha: .15)
                         : null,
+                    foregroundColor: controller.mode == mode
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
                   ),
-                ],
-              ),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('all_moves_toggle'),
-                  onPressed: () => setState(() {
-                    _showAllMoves = !_showAllMoves;
+                  child: Text(switch (mode) {
+                    CubeInteractionMode.auto => 'Auto',
+                    CubeInteractionMode.orbit => 'Orbit',
+                    CubeInteractionMode.turn => 'Turn',
                   }),
-                  icon: Icon(
-                    _showAllMoves ? Icons.expand_less : Icons.expand_more,
-                    size: 18,
-                  ),
-                  label: Text(
-                    _showAllMoves ? 'Hide all moves' : 'All 18 moves',
-                  ),
                 ),
-              ),
-              if (_showAllMoves)
-                for (final face in _faces)
-                  Row(
-                    children: [
-                      for (final turns in [1, 3, 2])
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.all(2),
-                            child: _MoveButton(
-                              move: CubeMove(face, turns),
-                              controller: controller,
-                              keyPrefix: 'move_',
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-              Text(
-                controller.isAnimating
-                    ? 'Turning · ${controller.pendingCount} queued'
-                    : controller.isGesturing
-                    ? 'Release to finish, or drag back to cancel'
-                    : 'Ready · ${controller.pendingCount} queued',
-                style: const TextStyle(fontSize: 11, color: StudioColors.muted),
-              ),
-              if (controller.error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  controller.error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-              if (controller.scrambleNotation.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                _SequenceText(
-                  label: 'Scramble',
-                  notation: controller.scrambleNotation,
-                ),
-              ],
-              if (controller.history.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                _SequenceText(
-                  label: 'History',
-                  notation: controller.historyNotation,
-                ),
-              ],
             ],
           ),
+        Wrap(
+          alignment: WrapAlignment.spaceEvenly,
+          children: [
+            for (final face in _faces)
+              TextButton(
+                key: ValueKey('select_face_${face.letter}'),
+                onPressed: controller.isBusy
+                    ? null
+                    : () => setState(() => controller.selectFace(face)),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  padding: EdgeInsets.zero,
+                  backgroundColor: controller.selectedFace == face
+                      ? colors.secondary.withValues(alpha: .16)
+                      : null,
+                  foregroundColor: controller.selectedFace == face
+                      ? colors.secondary
+                      : colors.onSurface,
+                ),
+                child: Text(face.letter),
+              ),
+          ],
         ),
+        _moves(controller.selectedFace, 'selected_move_'),
+        const SizedBox(height: Studio.small),
+        Text(switch (controller.mode) {
+          CubeInteractionMode.auto =>
+            'Drag a layer to turn it. Drag outside to orbit.',
+          CubeInteractionMode.orbit => 'Drag anywhere to orbit. Pinch to zoom.',
+          CubeInteractionMode.turn =>
+            'Drag right for clockwise, left for inverse. Release to turn.',
+        }, style: context.type.bodySmall),
+        TextButton.icon(
+          key: const ValueKey('all_moves_toggle'),
+          onPressed: () => setState(() => _showAllMoves = !_showAllMoves),
+          icon: Icon(_showAllMoves ? Icons.expand_less : Icons.expand_more),
+          label: Text(_showAllMoves ? 'Hide all moves' : 'All 18 moves'),
+        ),
+        if (_showAllMoves)
+          for (final face in _faces) _moves(face, 'move_'),
+      ],
+    );
+  }
+
+  Widget _moves(CubeFace face, String prefix) {
+    final controller = widget.controller;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        spacing: 4,
+        children: [
+          for (final move in [
+            CubeMove(face),
+            CubeMove(face, 3),
+            CubeMove(face, 2),
+          ])
+            Expanded(
+              child: Tooltip(
+                message: 'Rotate ${move.notation}',
+                child: OutlinedButton(
+                  key: ValueKey('$prefix${move.notation}'),
+                  style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                  onPressed: controller.isGesturing || controller.isScrambling
+                      ? null
+                      : () => controller.enqueue(move),
+                  child: Text(move.notation),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
-}
-
-class _ModeButton extends StatelessWidget {
-  const _ModeButton({
-    required this.label,
-    required this.selected,
-    required this.onPressed,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-    key: ValueKey('mode_${label.toLowerCase()}'),
-    onPressed: onPressed,
-    style: TextButton.styleFrom(
-      minimumSize: const Size(44, 44),
-      backgroundColor: selected
-          ? StudioColors.accent.withValues(alpha: 0.15)
-          : StudioColors.background,
-      foregroundColor: selected ? StudioColors.accent : StudioColors.muted,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-    ),
-    child: FittedBox(fit: BoxFit.scaleDown, child: Text(label)),
-  );
-}
-
-class _MoveButton extends StatelessWidget {
-  const _MoveButton({
-    required this.move,
-    required this.controller,
-    required this.keyPrefix,
-  });
-
-  final CubeMove move;
-  final CubeAnimationController controller;
-  final String keyPrefix;
-
-  @override
-  Widget build(BuildContext context) => Tooltip(
-    message: 'Rotate ${move.notation}',
-    child: OutlinedButton(
-      key: ValueKey('$keyPrefix${move.notation}'),
-      onPressed: controller.isGesturing ? null : () => controller.enqueue(move),
-      style: OutlinedButton.styleFrom(
-        minimumSize: const Size(44, 44),
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        foregroundColor: StudioColors.text,
-        side: const BorderSide(color: StudioColors.line),
-      ),
-      child: Text(move.notation),
-    ),
-  );
-}
-
-class _ActionButton extends StatelessWidget {
-  const _ActionButton({required this.label, required this.onPressed});
-
-  final String label;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-    key: ValueKey('action_${label.toLowerCase().replaceAll(' ', '_')}'),
-    onPressed: onPressed,
-    style: TextButton.styleFrom(
-      minimumSize: const Size(44, 44),
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      foregroundColor: StudioColors.accent,
-    ),
-    child: Text(label),
-  );
-}
-
-class _SequenceText extends StatelessWidget {
-  const _SequenceText({required this.label, required this.notation});
-
-  final String label;
-  final String notation;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        label,
-        style: const TextStyle(fontSize: 11, color: StudioColors.muted),
-      ),
-      const SizedBox(height: 3),
-      SelectableText(
-        notation,
-        style: const TextStyle(fontSize: 12, height: 1.45),
-      ),
-    ],
-  );
 }

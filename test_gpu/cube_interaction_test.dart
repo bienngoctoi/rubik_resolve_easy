@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rubik_resolve_easy/app/app.dart';
+import 'package:rubik_resolve_easy/app/di/injection.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_face.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_engine.dart';
@@ -43,10 +44,19 @@ void main() {
       GetIt.instance.registerFactory<SimulatorCubit>(
         () => SimulatorCubit(() async => renderer),
       );
+      configureDependencies();
       final captureKey = GlobalKey();
       await tester.pumpWidget(
         RepaintBoundary(key: captureKey, child: const RubikApp()),
       );
+      await tester.pumpAndSettle();
+      await _capture(tester, captureKey, 'studio_home.png');
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await _capture(tester, captureKey, 'studio_settings.png');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('play_now')));
       await tester.pumpAndSettle();
 
       expect(find.text('The studio could not open'), findsNothing);
@@ -61,7 +71,6 @@ void main() {
       final animation = tester
           .element(find.byType(CubeViewport))
           .read<SimulatorCubit>()
-          .state
           .animation!;
       final solved = animation.cubeState;
       final bounds = tester.getRect(find.byType(CubeViewport));
@@ -97,6 +106,10 @@ void main() {
       animation.undo();
       await tester.pumpAndSettle();
       expect(renderer.matches(solved), isTrue);
+      await tester.tap(find.byKey(const ValueKey('manual_toggle')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const ValueKey('mode_orbit')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('mode_orbit')));
       await tester.pumpAndSettle();
       final beforeDrag = camera.yaw;
@@ -108,6 +121,8 @@ void main() {
       expect((camera.yaw - beforeDrag).abs(), greaterThan(0.1));
       expect(animation.history, isEmpty);
       await tester.tap(find.byKey(const ValueKey('mode_auto')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('manual_toggle')));
       await tester.pumpAndSettle();
 
       final beforeZoom = camera.targetDistance;
@@ -178,6 +193,27 @@ void main() {
         reason: 'Landscape must not overflow.',
       );
       await _capture(tester, captureKey, 'studio_landscape.png');
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      animation.scramble(random: math.Random(5));
+      await tester.pumpAndSettle();
+      expect(renderer.matches(animation.cubeState), isTrue);
+      await _capture(tester, captureKey, 'studio_scramble.png');
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Light'));
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .element(find.byType(CubeViewport))
+            .read<SimulatorCubit>()
+            .renderer,
+        same(renderer),
+      );
+      expect(renderer.matches(animation.cubeState), isTrue);
+      await _capture(tester, captureKey, 'studio_light.png');
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();

@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rubik_resolve_easy/app/theme/app_theme.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_face.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_state.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/services/cube_engine.dart';
-import 'package:rubik_resolve_easy/features/simulator/presentation/controllers/cube_animation_controller.dart';
+import 'package:rubik_resolve_easy/features/simulator/presentation/cubit/simulator_cubit.dart';
+import 'package:rubik_resolve_easy/features/simulator/presentation/rendering/canvas_cube_renderer.dart';
 import 'package:rubik_resolve_easy/features/simulator/presentation/widgets/simulator_controls.dart';
 
 void main() {
   testWidgets('face and interaction controls send intent to the real engine', (
     tester,
   ) async {
-    final target = _RecordingTarget();
-    final controller = CubeAnimationController(target: target);
-    addTearDown(controller.dispose);
-    await _pumpPanel(tester, controller);
+    final cubit = await _pumpPanel(tester);
+    final controller = cubit.animation!;
 
     await _tap(tester, 'select_face_R');
     expect(controller.selectedFace, CubeFace.right);
@@ -37,7 +37,7 @@ void main() {
       controller.cubeState,
       const CubeEngine().apply(CubeState.solved(), CubeMove(CubeFace.right)),
     );
-    expect(target.state, controller.cubeState);
+    expect(cubit.renderer!.matches(controller.cubeState), isTrue);
     await _tap(tester, 'mode_orbit');
     expect(controller.turnMode, isFalse);
     expect(tester.takeException(), isNull);
@@ -46,9 +46,8 @@ void main() {
   testWidgets(
     'all 18 controls, history, undo, redo, reset and queue are wired',
     (tester) async {
-      final controller = CubeAnimationController(target: _RecordingTarget());
-      addTearDown(controller.dispose);
-      await _pumpPanel(tester, controller);
+      final cubit = await _pumpPanel(tester);
+      final controller = cubit.animation!;
       await _tap(tester, 'all_moves_toggle');
       for (final face in CubeFace.values) {
         for (final turns in [1, 2, 3]) {
@@ -92,11 +91,9 @@ void main() {
     testWidgets('expanded controls fit width $width with enlarged text', (
       tester,
     ) async {
-      final controller = CubeAnimationController(target: _RecordingTarget());
-      addTearDown(controller.dispose);
       tester.platformDispatcher.textScaleFactorTestValue = 1.3;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await _pumpPanel(tester, controller, width: width);
+      await _pumpPanel(tester, width: width);
       await _tap(tester, 'all_moves_toggle');
       expect(find.byKey(const ValueKey('move_B2')), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -104,27 +101,35 @@ void main() {
   }
 }
 
-Future<void> _pumpPanel(
-  WidgetTester tester,
-  CubeAnimationController controller, {
+Future<SimulatorCubit> _pumpPanel(
+  WidgetTester tester, {
   double width = 350,
-}) => tester.pumpWidget(
-  MaterialApp(
-    theme: AppTheme.dark,
-    home: Scaffold(
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: SizedBox(
-          width: width,
-          height: 400,
-          child: SingleChildScrollView(
-            child: SimulatorControls(controller: controller),
+}) async {
+  final cubit = SimulatorCubit(() async => CanvasCubeRenderer());
+  addTearDown(cubit.close);
+  await cubit.initialize();
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.dark,
+      home: Scaffold(
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            width: width,
+            height: 400,
+            child: BlocProvider.value(
+              value: cubit,
+              child: const SingleChildScrollView(child: SimulatorControls()),
+            ),
           ),
         ),
       ),
     ),
-  ),
-);
+  );
+  expect(find.byKey(const ValueKey('mode_turn')), findsNothing);
+  await _tap(tester, 'manual_toggle');
+  return cubit;
+}
 
 Future<void> _tap(WidgetTester tester, String key) async {
   final finder = find.byKey(ValueKey(key));
@@ -132,19 +137,4 @@ Future<void> _tap(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
   await tester.tap(finder);
   await tester.pumpAndSettle();
-}
-
-/// A recording rendering boundary only. Cube moves/history use the production
-/// engine and controller; no GPU is needed to check that controls send intent.
-class _RecordingTarget implements CubeAnimationTarget {
-  CubeState? state;
-
-  @override
-  bool matches(CubeState expected) => state == expected;
-
-  @override
-  void previewTurn(CubeState before, CubeMove move, double angleRadians) {}
-
-  @override
-  void synchronize(CubeState state) => this.state = state;
 }

@@ -1,27 +1,32 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:get_it/get_it.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../features/settings/settings_cubit.dart';
 import '../../features/simulator/presentation/cubit/simulator_cubit.dart';
-import '../../features/simulator/presentation/rendering/canvas_cube_renderer.dart';
-import '../../features/simulator/presentation/rendering/cube_3d_renderer.dart';
-import '../../features/simulator/presentation/rendering/cube_renderer.dart';
-import '../../features/simulator/presentation/rendering/scene_support.dart';
+import '../../features/simulator/presentation/rendering/renderer_factory.dart';
 
-/// Each simulator route owns its Cubit and renderer. GPU resources are never
-/// placed in a process-wide singleton, allowing a clean screen teardown.
-void configureDependencies() {
+void configureDependencies({SharedPreferencesAsync? storage}) {
   final getIt = GetIt.instance;
-  if (!getIt.isRegistered<SimulatorCubit>()) {
-    getIt.registerFactory<SimulatorCubit>(
-      () => SimulatorCubit(_createRenderer),
+  if (!getIt.isRegistered<SettingsCubit>()) {
+    getIt.registerSingleton(
+      SettingsCubit(storage: storage),
+      dispose: (settings) => settings.close(),
     );
   }
-}
-
-Future<CubeRenderer> _createRenderer() async {
-  if (!await supportsFlutterScene()) {
-    if (kDebugMode) debugPrint('Rubik Studio using Android Canvas renderer');
-    return CanvasCubeRenderer();
+  if (!getIt.isRegistered<SimulatorCubit>()) {
+    getIt.registerFactory<SimulatorCubit>(() {
+      final settings = getIt<SettingsCubit>();
+      return SimulatorCubit(
+        createPlatformRenderer,
+        onUserMove: () {
+          final preferences = settings.state;
+          if (preferences.sound) SystemSound.play(SystemSoundType.click);
+          if (preferences.haptics) HapticFeedback.lightImpact();
+          settings.recordMove();
+        },
+        onSolved: settings.recordSolve,
+      );
+    });
   }
-  return Cube3DRenderer.create();
 }

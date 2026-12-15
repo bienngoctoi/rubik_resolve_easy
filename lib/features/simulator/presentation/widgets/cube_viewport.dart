@@ -36,9 +36,14 @@ class CubeViewportController extends ChangeNotifier {
 }
 
 class CubeViewport extends StatefulWidget {
-  const CubeViewport({super.key, required this.controller});
+  const CubeViewport({
+    super.key,
+    required this.controller,
+    this.sensitivity = 1,
+  });
 
   final CubeViewportController controller;
+  final double sensitivity;
 
   @override
   State<CubeViewport> createState() => _CubeViewportState();
@@ -150,7 +155,8 @@ class _CubeViewportState extends State<CubeViewport>
       widget.controller.zoomBy(details.scale / _lastScale);
       _lastScale = details.scale;
     } else if (_touch?.orbiting ?? false) {
-      final sensitivity = math.pi * 1.3 / math.max(240, size.shortestSide);
+      final sensitivity =
+          widget.sensitivity * math.pi * 1.3 / math.max(240, size.shortestSide);
       widget.controller.orbitBy(
         -details.focalPointDelta.dx * sensitivity,
         details.focalPointDelta.dy * sensitivity,
@@ -171,14 +177,16 @@ class _CubeViewportState extends State<CubeViewport>
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<SimulatorCubit, SimulatorState>(
+      buildWhen: (previous, current) => previous.status != current.status,
       builder: (context, state) {
-        if (state.animation != _animation) {
+        final cubit = context.read<SimulatorCubit>();
+        if (cubit.animation != _animation) {
           _animation?.removeListener(_onAnimationChanged);
-          _animation = state.animation;
+          _animation = cubit.animation;
           _animation?.addListener(_onAnimationChanged);
           _touch = _animation == null ? null : CubeTouchController(_animation!);
         }
-        final renderer = state.renderer;
+        final renderer = cubit.renderer;
         if (renderer != _currentRenderer) {
           _currentRenderer = renderer;
           _paintFailureScheduled = false;
@@ -203,7 +211,7 @@ class _CubeViewportState extends State<CubeViewport>
         if (renderer == null) {
           return const _ViewportMessage(
             title: 'Preparing your cube',
-            message: 'A little polish. A little perspective.',
+            message: 'Setting up the 3D view…',
             action: SizedBox.square(
               dimension: 24,
               child: CircularProgressIndicator(strokeWidth: 2),
@@ -318,13 +326,13 @@ class _TurnFeedback extends StatelessWidget {
           key: const ValueKey('turn_feedback'),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
-            color: StudioColors.accent,
+            color: Studio.lime,
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
             move.notation,
             style: const TextStyle(
-              color: StudioColors.background,
+              color: Studio.ink,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -372,7 +380,7 @@ class _CubePainter extends CustomPainter {
           selection,
           border
             ..strokeWidth = 2.5
-            ..color = StudioColors.accent,
+            ..color = Studio.lime,
         );
       }
     } catch (error, stackTrace) {
@@ -403,13 +411,13 @@ class _ViewportMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(Studio.gap),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (icon != null) ...[
-              Icon(icon, size: 32, color: const Color(0xFF8AF1CC)),
+              Icon(icon, size: 32, color: context.colors.primary),
               const SizedBox(height: 16),
             ],
             Text(title, style: Theme.of(context).textTheme.titleMedium),

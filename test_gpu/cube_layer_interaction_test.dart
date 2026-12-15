@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get_it/get_it.dart';
 import 'package:rubik_resolve_easy/app/app.dart';
+import 'package:rubik_resolve_easy/app/di/injection.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_face.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_move.dart';
 import 'package:rubik_resolve_easy/features/simulator/domain/models/cube_state.dart';
@@ -30,10 +31,9 @@ void main() {
       GetIt.instance.registerFactory<SimulatorCubit>(
         () => cubit = SimulatorCubit(() async => renderer),
       );
-      await tester.pumpWidget(const RubikApp());
-      await tester.pumpAndSettle();
+      await _openSimulator(tester);
       expect(cubit.state.status, SimulatorStatus.ready);
-      final animation = cubit.state.animation!;
+      final animation = cubit.animation!;
       final viewportFinder = find.byType(CubeViewport);
       final viewport = tester.widget<CubeViewport>(viewportFinder);
       final camera = viewport.controller.camera;
@@ -42,6 +42,7 @@ void main() {
       final originalDistance = camera.distance;
       final right = CubeMove(CubeFace.right);
 
+      await _tapControl(tester, 'manual_toggle');
       await _tapControl(tester, 'select_face_R');
       await _tapControl(tester, 'mode_turn');
       expect(animation.selectedFace, CubeFace.right);
@@ -192,10 +193,9 @@ void main() {
       GetIt.instance.registerFactory<SimulatorCubit>(
         () => cubit = SimulatorCubit(() async => renderer),
       );
-      await tester.pumpWidget(const RubikApp());
-      await tester.pumpAndSettle();
+      await _openSimulator(tester);
       expect(cubit.state.status, SimulatorStatus.ready);
-      final animation = cubit.state.animation!;
+      final animation = cubit.animation!;
       final committedState = animation.cubeState;
       final committedHistory = List<CubeMove>.of(animation.history);
 
@@ -206,8 +206,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(cubit.state.status, SimulatorStatus.failure);
-      expect(cubit.state.renderer, isNull);
-      expect(cubit.state.animation, isNull);
+      expect(cubit.renderer, isNull);
+      expect(cubit.animation, isNull);
       expect(find.text('The studio could not open'), findsOneWidget);
       expect(find.text('Try again'), findsOneWidget);
       expect(find.byKey(const ValueKey('cube_scene_paint')), findsNothing);
@@ -221,6 +221,13 @@ void main() {
     },
     timeout: const Timeout(Duration(minutes: 2)),
   );
+}
+
+Future<void> _openSimulator(WidgetTester tester) async {
+  configureDependencies();
+  await tester.pumpWidget(const RubikApp());
+  await tester.tap(find.byKey(const ValueKey('play_now')));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _revealControl(WidgetTester tester, String key) async {

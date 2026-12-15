@@ -21,7 +21,7 @@ void main() {
     final cubit = SimulatorCubit(() async => renderer);
     addTearDown(cubit.close);
     await cubit.initialize();
-    animation = cubit.state.animation!;
+    animation = cubit.animation!;
     viewport = CubeViewportController();
     addTearDown(viewport.dispose);
     final camera = viewport.camera;
